@@ -66,19 +66,6 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
-> **Removes public API.** `SystemInfoComponent::SystemMetrics::cpuLoad` and the
-> `cpu_load` WebUI field and chart are gone. The figure was derived from free-heap
-> changes, not CPU use, so a flat or churning value misled. Neither ESP32 nor
-> ESP8266 offers an idle-time measure through the HAL, so none replaces it.
-> Delete reads of `cpuLoad`; the "System Metrics" dashboard now shows memory only
-> (and is absent with `enableMemoryInfo` off).
-
-> **Changes public API.** `StorageComponent` copy and move assignment are now
-> deleted (copy and move construction still work). A copied or moved component
-> keeps a correct `metadata.name`, which points into the component's own name
-> buffer; assignment could not keep that guarantee. Construct a new instance
-> instead of assigning.
-
 > **The 2.5.0 note's "13 entities" no longer holds, and was never derived.**
 > It described the EventBus's 32-entry cap, which the byte budget replaced; the
 > 21 before it was not derived either. The figure now comes from `QueueCost`
