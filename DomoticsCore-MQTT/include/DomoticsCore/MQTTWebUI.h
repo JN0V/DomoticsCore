@@ -60,46 +60,47 @@ protected:
     void buildContexts(std::vector<WebUIContext>& contexts) override {
         if (!mqtt) return;
 
+        // One field per statement, each context moved into the list: a chain
+        // of withField(WebUIField(...)) keeps every temporary field alive to
+        // the end of its expression, and they summed to 1.8 KB of the
+        // ESP8266's 4 KB stack (#302).
+
         // Header status badge - placeholder values, real values from getWebUIData()
-        contexts.push_back(WebUIContext::statusBadge("mqtt_status", "MQTT", "dc-mqtt")
-            .withField(WebUIField("state", "State", WebUIFieldType::Status, "OFF"))
-            .withRealTime(2000)
-            .withAPI("/api/mqtt/status"));
+        WebUIContext status = WebUIContext::statusBadge("mqtt_status", "MQTT", "dc-mqtt");
+        status.withField(WebUIField("state", "State", WebUIFieldType::Status, "OFF"));
+        status.withRealTime(2000).withAPI("/api/mqtt/status");
+        contexts.push_back(std::move(status));
 
         // Settings card - placeholder values
         WebUIContext settings = WebUIContext::settings("mqtt_settings", "MQTT Configuration");
-        settings.withField(WebUIField("enabled", "MQTT Enabled", WebUIFieldType::Boolean, "false"))
-                .withField(WebUIField("broker", "Broker Address", WebUIFieldType::Text, ""))
-                .withField(WebUIField("port", "Port", WebUIFieldType::Number, "1883"))
-                .withField(WebUIField("username", "Username", WebUIFieldType::Text, ""))
-                .withField(WebUIField("password", "Password", WebUIFieldType::Text, ""))
-                .withField(WebUIField("client_id", "Client ID", WebUIFieldType::Text, ""))
-                .withField(WebUIField("use_tls", "Use TLS/SSL", WebUIFieldType::Boolean, "false"))
-                .withField(WebUIField("lwt_enabled", "Last Will Enabled", WebUIFieldType::Boolean, "false"))
-                .withField(WebUIField("lwt_topic", "LWT Topic", WebUIFieldType::Text, ""))
-                .withField(WebUIField("lwt_message", "LWT Message", WebUIFieldType::Text, ""))
-                .withAPI("/api/mqtt/settings");
-
-        contexts.push_back(settings);
+        settings.withField(WebUIField("enabled", "MQTT Enabled", WebUIFieldType::Boolean, "false"));
+        settings.withField(WebUIField("broker", "Broker Address", WebUIFieldType::Text, ""));
+        settings.withField(WebUIField("port", "Port", WebUIFieldType::Number, "1883"));
+        settings.withField(WebUIField("username", "Username", WebUIFieldType::Text, ""));
+        settings.withField(WebUIField("password", "Password", WebUIFieldType::Text, ""));
+        settings.withField(WebUIField("client_id", "Client ID", WebUIFieldType::Text, ""));
+        settings.withField(WebUIField("use_tls", "Use TLS/SSL", WebUIFieldType::Boolean, "false"));
+        settings.withField(WebUIField("lwt_enabled", "Last Will Enabled", WebUIFieldType::Boolean, "false"));
+        settings.withField(WebUIField("lwt_topic", "LWT Topic", WebUIFieldType::Text, ""));
+        settings.withField(WebUIField("lwt_message", "LWT Message", WebUIFieldType::Text, ""));
+        settings.withAPI("/api/mqtt/settings");
+        contexts.push_back(std::move(settings));
 
         // Component detail with statistics - placeholder values
         WebUIContext detail = WebUIContext("mqtt_detail", "MQTT Client", "dc-mqtt",
                                           WebUILocation::ComponentDetail);
-
-        detail.withField(WebUIField("broker_addr", "Broker", WebUIFieldType::Text, ""))
-              .withField(WebUIField("state", "Connection State", WebUIFieldType::Status, "Disconnected"))
-              .withField(WebUIField("uptime", "Uptime", WebUIFieldType::Text, "0s"))
-              .withField(WebUIField("detail_client_id", "Client ID", WebUIFieldType::Text, ""))
-              .withField(WebUIField("publish_count", "Messages Published", WebUIFieldType::Number, "0"))
-              .withField(WebUIField("receive_count", "Messages Received", WebUIFieldType::Number, "0"))
-              .withField(WebUIField("subscription_count", "Active Subscriptions", WebUIFieldType::Number, "0"))
-              .withField(WebUIField("queue_size", "Queued Messages", WebUIFieldType::Number, "0"))
-              .withField(WebUIField("reconnect_count", "Reconnections", WebUIFieldType::Number, "0"))
-              .withField(WebUIField("error_count", "Publish Errors", WebUIFieldType::Number, "0"))
-              .withRealTime(1000)
-              .withAPI("/api/mqtt/detail");
-
-        contexts.push_back(detail);
+        detail.withField(WebUIField("broker_addr", "Broker", WebUIFieldType::Text, ""));
+        detail.withField(WebUIField("state", "Connection State", WebUIFieldType::Status, "Disconnected"));
+        detail.withField(WebUIField("uptime", "Uptime", WebUIFieldType::Text, "0s"));
+        detail.withField(WebUIField("detail_client_id", "Client ID", WebUIFieldType::Text, ""));
+        detail.withField(WebUIField("publish_count", "Messages Published", WebUIFieldType::Number, "0"));
+        detail.withField(WebUIField("receive_count", "Messages Received", WebUIFieldType::Number, "0"));
+        detail.withField(WebUIField("subscription_count", "Active Subscriptions", WebUIFieldType::Number, "0"));
+        detail.withField(WebUIField("queue_size", "Queued Messages", WebUIFieldType::Number, "0"));
+        detail.withField(WebUIField("reconnect_count", "Reconnections", WebUIFieldType::Number, "0"));
+        detail.withField(WebUIField("error_count", "Publish Errors", WebUIFieldType::Number, "0"));
+        detail.withRealTime(1000).withAPI("/api/mqtt/detail");
+        contexts.push_back(std::move(detail));
     }
 
 public:
