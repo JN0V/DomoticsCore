@@ -1,20 +1,15 @@
----
-# The judge of an important finding of this lens: asked whether the code
-# fails on the boards this library targets, not on the host.
-judge:
-  question: >-
-    Is this finding about the code true on the boards this library targets
-    (ESP32, ESP32-C3, ESP8266 with about 40 KB of free heap): does the code
-    quoted, as it reads, waste or exhaust memory, overflow a task's stack,
-    hold up the main loop, or fail to build or misread flash on one of the
-    boards, the way the finding says? Answer no if the code runs only on
-    the host (a native test, a tool), if the size is bounded and small, or
-    if the finding only guesses; no too for an allocation or a `delay()`
-    that runs once at start-up.
----
-**Embedded.** This library runs on ESP32, ESP32-C3 and ESP8266 boards, in
-Arduino's `setup()` and `loop()`, for weeks without a reboot. Read what the
-change adds or touches as code on a board, not on the host:
+# DomoticsCore — for agents
+
+A modular framework for ESP32, ESP32-C3 and ESP8266 boards, published on
+the PlatformIO Registry: people install it by version. The project's
+principles are in `.specify/memory/constitution.md`; read it first.
+
+## Reviewing a change: read it as code on a board
+
+This library runs on ESP32, ESP32-C3 and ESP8266 boards (the ESP8266 with
+about 40 KB of free heap), in Arduino's `setup()` and `loop()`, for weeks
+without a reboot. Read what a change adds or touches as code on a board,
+not on the host:
 
 - **Heap fragmentation**: `new`, `malloc`, `std::vector`/`std::string`
   growth, `String` built or copied in `loop()`, a callback or a handler
@@ -27,19 +22,32 @@ change adds or touches as code on a board, not on the host:
   where `F("…")`, `PROGMEM` or `const` in flash would do (ESP8266 above
   all, where literals live in RAM); a `PROGMEM` value read without
   `pgm_read_*` or `_P` functions. A `DLOG_*` format string is already in
-  flash on ESP8266 (`DLOG_SNPRINTF` wraps it in `PSTR`): never a finding.
+  flash on ESP8266 (`DLOG_SNPRINTF` wraps it in `PSTR`): never a defect.
 - **Stack size**: a large local array or struct, recursion, or a deep
   call in a FreeRTOS task, a timer or an interrupt callback, against the
   task's stack (8 KB for `loop()` on ESP32, about 4 KB on ESP8266).
 - **ESP8266 against ESP32**: an API, a header or a feature present on one
   only (FreeRTOS tasks, `xTaskCreate`, mutexes, `esp_*` calls, a second
   core: the ESP32-C3 has one) used without a guard for the other; a
-  buffer sized for the ESP32's heap that the ESP8266 cannot hold.
+  buffer sized for the ESP32's heap that the ESP8266 cannot hold. A
+  platform `#ifdef` belongs in a HAL file only (`Platform_HAL.h`,
+  `Filesystem_HAL.h` and the `Platform_*.h` they dispatch to).
 - **Blocking calls in `loop()`**: `delay()`, a busy wait, a network or
   flash call with no timeout, a `while` waiting on a peer; on ESP8266 a
   loop that never yields trips the watchdog, and `delay()` or `yield()`
   in an async web server's handler panics.
 
 For each, say on which board it fails, and how: heap exhausted, a
-fragment too small for the next allocation, a stack overflow, a
-watchdog reset, a missed event.
+fragment too small for the next allocation, a stack overflow, a watchdog
+reset, a missed event.
+
+**Not a defect on a board**: code that runs only on the host (a native
+test, a tool); a size that is bounded and small; an allocation or a
+`delay()` that runs once at start-up; what you only guess without the
+code quoted showing it.
+
+## What CI proves
+
+CI runs the native suites on the host and compiles for `esp32dev`,
+`esp8266dev` and `esp32c3`, and the on-device suites; no test runs on a
+board. A green build proves compilation, not behaviour on a board.
