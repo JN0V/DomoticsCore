@@ -50,7 +50,31 @@ using WebUIConfig = WebUI::WebUIConfig;
  * Serves embedded HTML/CSS/JS assets, registers component providers, and pushes real-time updates
  * to connected clients. Acts as both a component and a provider to expose global WebUI settings.
  */
-class WebUIComponent : public IComponent, public CachingWebUIProvider, public Components::ComponentRegistry::IComponentLifecycleListener {
+/**
+ * @brief Storage of WebUIComponent's update buffer and its lock.
+ *
+ * A static data member of a class template may be defined in a header: the
+ * linker keeps one copy however many source files include it. This keeps
+ * WebUI.h header-only, with one buffer and one lock in the program, without
+ * C++17 inline variables (ESP32 Arduino 2.x builds with gnu++11).
+ */
+template <typename Unused = void>
+class WebUIUpdateBufferStorage {
+protected:
+    // Update buffer shared by the poll handler (web task) and the SSE broadcast
+    // (loop task): bufferLock_ covers it from build to last read, not only the build.
+    // Taken before the registry's lock, never under it.
+    static char wsBuffer_[WEBUI_WS_BUFFER_SIZE];
+    static HAL::Platform::RecursiveLock bufferLock_;
+};
+
+// Single shared update buffer (saves 2KB BSS vs two separate buffers)
+template <typename Unused>
+char WebUIUpdateBufferStorage<Unused>::wsBuffer_[WEBUI_WS_BUFFER_SIZE];
+template <typename Unused>
+HAL::Platform::RecursiveLock WebUIUpdateBufferStorage<Unused>::bufferLock_;
+
+class WebUIComponent : public IComponent, public CachingWebUIProvider, public Components::ComponentRegistry::IComponentLifecycleListener, private WebUIUpdateBufferStorage<> {
 private:
     WebUIConfig config;
     
@@ -77,11 +101,8 @@ private:
         return client ? static_cast<uint32_t>(client->remoteIP()) : 0;
     }
 
-    // Update buffer shared by the poll handler (web task) and the SSE broadcast
-    // (loop task): bufferLock_ covers it from build to last read, not only the build.
-    // Taken before the registry's lock, never under it.
-    static char wsBuffer_[WEBUI_WS_BUFFER_SIZE];
-    static HAL::Platform::RecursiveLock bufferLock_;
+    // Update buffer and its lock: wsBuffer_ and bufferLock_, from
+    // WebUIUpdateBufferStorage, one of each in the program.
 
     // Heap-staging diagnostics for /api/ui/schema (see WebUI/SchemaMemProbe.h)
     WebUI::SchemaMemProbes schemaProbes_;
@@ -866,10 +887,6 @@ private:
         }
     }
 };
-
-// Static member definition (single shared WS buffer — saves 2KB BSS vs two separate buffers)
-char WebUIComponent::wsBuffer_[WEBUI_WS_BUFFER_SIZE];
-HAL::Platform::RecursiveLock WebUIComponent::bufferLock_;
 
 } // namespace Components
 } // namespace DomoticsCore
