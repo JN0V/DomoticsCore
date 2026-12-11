@@ -52,9 +52,10 @@ for c in "${picked[@]}"; do
   [ "${PIPESTATUS[0]}" -eq 0 ] || status=1
 done
 
-# The Python checker's fixture-tree tests, merged into the report as one suite.
-echo "== tools (check_versions)"
-python3 -m unittest discover -s tools -p 'test_check_versions.py' -v 2>&1 | tee "$parts/tools.log"
+# The Python checkers' fixture tests (check_versions, check_stack_usage),
+# merged into the report as one suite per checker.
+echo "== tools (check_*)"
+python3 -m unittest discover -s tools -p 'test_check_*.py' -v 2>&1 | tee "$parts/tools.log"
 [ "${PIPESTATUS[0]}" -eq 0 ] || status=1
 
 python3 - "$report" "$parts" <<'PY'
@@ -77,13 +78,17 @@ for name in sorted(os.listdir(parts)):
         out.append(suite)
 import re
 log = open(os.path.join(parts, "tools.log")).read()
-m = re.search(r"^Ran (\d+) tests?", log, re.M)
-fails = re.findall(r"^(?:FAIL|ERROR): (\S+) \(", log, re.M)
-suite = ET.SubElement(out, "testsuite", name="tools/check_versions",
-                      tests=str(int(m.group(1)) if m else 0), failures=str(len(fails)))
-for t in re.findall(r"^(\S+) \(\S+\) \.\.\. ", log, re.M):
-    case = ET.SubElement(suite, "testcase", classname="tools/check_versions", name=t)
-    if t in fails:
+fails = set(re.findall(r"^(?:FAIL|ERROR): (\S+) \((\w+)\.", log, re.M))
+suites = {}
+for t, mod in re.findall(r"^(\S+) \((\w+)\.\S*\) \.\.\. ", log, re.M):
+    name = "tools/" + mod[len("test_"):] if mod.startswith("test_") else "tools/" + mod
+    if name not in suites:
+        suites[name] = ET.SubElement(out, "testsuite", name=name, tests="0", failures="0")
+    suite = suites[name]
+    suite.set("tests", str(int(suite.get("tests")) + 1))
+    case = ET.SubElement(suite, "testcase", classname=name, name=t)
+    if (t, mod) in fails:
+        suite.set("failures", str(int(suite.get("failures")) + 1))
         ET.SubElement(case, "failure", message="failed")
 ET.ElementTree(out).write(report, encoding="utf-8", xml_declaration=True)
 PY
