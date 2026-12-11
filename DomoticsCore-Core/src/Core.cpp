@@ -11,6 +11,10 @@ namespace DomoticsCore {
 // Out of line: the 1 KB buffer below is part of its function's frame whether
 // the branch runs or not, and begin() already carries all of initializeAll()
 // on the ESP8266's 4 KB cont stack.
+// Stack-check exception (#302): at 1168 B this frame is over the 1024 B
+// limit, and it may stay there because it returns before components start
+// (begin() calls it ahead of initializeAll()), so nothing else is stacked on it.
+// Listed so in EXCEPTIONS of tools/check_stack_usage.py; rename both together.
 static void __attribute__((noinline)) logPromotedRecord(FlightRecorder& recorder) {
     char text[1024];   // size pinned by test_format_saturated_stays_under_128_per_line_and_1024_in_all
     recorder.format(text, sizeof(text));
