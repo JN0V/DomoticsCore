@@ -54,51 +54,51 @@ protected:
     void buildContexts(std::vector<WebUIContext>& contexts) override {
         if (!ha) return;
 
+        // One field per statement, each context moved into the list: a chain
+        // of withField(WebUIField(...)) keeps every temporary field alive to
+        // the end of its expression, and they summed to 1.5 KB of the
+        // ESP8266's 4 KB stack (#302).
+
         // Status badge - placeholder values, real values from getWebUIData()
-        contexts.push_back(WebUIContext::statusBadge("ha_status", "Home Assistant", "dc-home-assistant")
-            .withField(WebUIField("status", "Status", WebUIFieldType::Display, "0 entities", "", true))
-            .withRealTime(5000)
-            .withAPI("/api/ha/status")
-            .withPriority(80));
+        WebUIContext status = WebUIContext::statusBadge("ha_status", "Home Assistant", "dc-home-assistant");
+        status.withField(WebUIField("status", "Status", WebUIFieldType::Display, "0 entities", "", true));
+        status.withRealTime(5000).withAPI("/api/ha/status").withPriority(80);
+        contexts.push_back(std::move(status));
 
         // Dashboard card - Entity overview - placeholder values
         WebUIContext dashboard = WebUIContext::dashboard("ha_dashboard", "Home Assistant", "dc-home-assistant");
-        dashboard.withField(WebUIField("node_id", "Node ID", WebUIFieldType::Display, "", "", true))
-                 .withField(WebUIField("device_name", "Device", WebUIFieldType::Display, "", "", true))
-                 .withField(WebUIField("entity_count", "Entities", WebUIFieldType::Display, "0", "", true))
-                 .withField(WebUIField("discovery_count", "Discoveries", WebUIFieldType::Display, "0", "", true))
-                 .withField(WebUIField("state_updates", "State Updates", WebUIFieldType::Display, "0", "", true))
-                 .withField(WebUIField("commands", "Commands", WebUIFieldType::Display, "0", "", true))
-                 .withRealTime(5000)
-                 .withAPI("/api/ha/dashboard")
-                 .withPriority(75);
-
-        contexts.push_back(dashboard);
+        dashboard.withField(WebUIField("node_id", "Node ID", WebUIFieldType::Display, "", "", true));
+        dashboard.withField(WebUIField("device_name", "Device", WebUIFieldType::Display, "", "", true));
+        dashboard.withField(WebUIField("entity_count", "Entities", WebUIFieldType::Display, "0", "", true));
+        dashboard.withField(WebUIField("discovery_count", "Discoveries", WebUIFieldType::Display, "0", "", true));
+        dashboard.withField(WebUIField("state_updates", "State Updates", WebUIFieldType::Display, "0", "", true));
+        dashboard.withField(WebUIField("commands", "Commands", WebUIFieldType::Display, "0", "", true));
+        dashboard.withRealTime(5000).withAPI("/api/ha/dashboard").withPriority(75);
+        contexts.push_back(std::move(dashboard));
 
         // Settings card - placeholder values
         WebUIContext settings = WebUIContext::settings("ha_settings", "Home Assistant Configuration");
-        settings.withField(WebUIField("node_id", "Node ID", WebUIFieldType::Text, ""))
-                .withField(WebUIField("device_name", "Device Name", WebUIFieldType::Text, ""))
-                .withField(WebUIField("manufacturer", "Manufacturer", WebUIFieldType::Text, ""))
-                .withField(WebUIField("model", "Model", WebUIFieldType::Text, ""))
-                .withField(WebUIField("discovery_prefix", "Discovery Prefix", WebUIFieldType::Text, "homeassistant"))
-                .withField(WebUIField("suggested_area", "Suggested Area", WebUIFieldType::Text, ""))
-                .withAPI("/api/ha/settings");
-
-        contexts.push_back(settings);
+        settings.withField(WebUIField("node_id", "Node ID", WebUIFieldType::Text, ""));
+        settings.withField(WebUIField("device_name", "Device Name", WebUIFieldType::Text, ""));
+        settings.withField(WebUIField("manufacturer", "Manufacturer", WebUIFieldType::Text, ""));
+        settings.withField(WebUIField("model", "Model", WebUIFieldType::Text, ""));
+        settings.withField(WebUIField("discovery_prefix", "Discovery Prefix", WebUIFieldType::Text, "homeassistant"));
+        settings.withField(WebUIField("suggested_area", "Suggested Area", WebUIFieldType::Text, ""));
+        settings.withAPI("/api/ha/settings");
+        contexts.push_back(std::move(settings));
 
         // Component detail - Full statistics - placeholder values
-        contexts.push_back(WebUIContext("ha_detail", "Home Assistant Details", "dc-home-assistant",
-                                       WebUILocation::ComponentDetail)
-            .withField(WebUIField("entity_count", "Total Entities", WebUIFieldType::Display, "0", "", true))
-            .withField(WebUIField("discovery_count", "Discovery Publishes", WebUIFieldType::Display, "0", "", true))
-            .withField(WebUIField("discovery_refused", "Configs Refused (too long)", WebUIFieldType::Display, "0", "", true))
-            .withField(WebUIField("state_updates", "State Updates Sent", WebUIFieldType::Display, "0", "", true))
-            .withField(WebUIField("commands_received", "Commands Received", WebUIFieldType::Display, "0", "", true))
-            .withField(WebUIField("availability_topic", "Availability Topic", WebUIFieldType::Display, "", "", true))
-            .withField(WebUIField("config_url", "Config URL", WebUIFieldType::Display, "N/A", "", true))
-            .withRealTime(5000)
-            .withAPI("/api/ha/detail"));
+        WebUIContext detail("ha_detail", "Home Assistant Details", "dc-home-assistant",
+                            WebUILocation::ComponentDetail);
+        detail.withField(WebUIField("entity_count", "Total Entities", WebUIFieldType::Display, "0", "", true));
+        detail.withField(WebUIField("discovery_count", "Discovery Publishes", WebUIFieldType::Display, "0", "", true));
+        detail.withField(WebUIField("discovery_refused", "Configs Refused (too long)", WebUIFieldType::Display, "0", "", true));
+        detail.withField(WebUIField("state_updates", "State Updates Sent", WebUIFieldType::Display, "0", "", true));
+        detail.withField(WebUIField("commands_received", "Commands Received", WebUIFieldType::Display, "0", "", true));
+        detail.withField(WebUIField("availability_topic", "Availability Topic", WebUIFieldType::Display, "", "", true));
+        detail.withField(WebUIField("config_url", "Config URL", WebUIFieldType::Display, "N/A", "", true));
+        detail.withRealTime(5000).withAPI("/api/ha/detail");
+        contexts.push_back(std::move(detail));
     }
 
 public:

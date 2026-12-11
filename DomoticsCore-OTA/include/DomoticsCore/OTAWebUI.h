@@ -54,38 +54,40 @@ protected:
 
         const OTAConfig& cfg = ota->getConfig();
 
+        // One field per statement, the card moved into the list: a chain of
+        // withField(WebUIField(...)) keeps every temporary field alive to the
+        // end of its expression, and they summed to 1.2 KB of the ESP8266's
+        // 4 KB stack (#302).
+
         // Unified OTA card using standard components - placeholder values
-        WebUIContext otaCard = WebUIContext::settings("ota_unified", "Firmware Update")
-            .withAlwaysInteractive();
+        WebUIContext otaCard = WebUIContext::settings("ota_unified", "Firmware Update");
+        otaCard.withAlwaysInteractive();
 
         if (cfg.enableWebUIUpload) {
-            otaCard
-                .withField(WebUIField("status", "Status", WebUIFieldType::Display, "Idle", "", true))
-                .withField(WebUIField("progress", "Progress", WebUIFieldType::Progress, "0%", "", true))
-                // Remote Update Section
-                .withField(WebUIField("update_url", "Update URL", WebUIFieldType::Text, ""))
-                .withField(WebUIField("check_now", "Check for Updates", WebUIFieldType::Button, ""))
-                .withField(WebUIField("start_update", "Download & Install", WebUIFieldType::Button, ""))
-                // Local Upload Section
-                .withField(WebUIField("firmware", "Upload Firmware", WebUIFieldType::File, "", ".bin,.bin.gz").api("/api/ota/upload"))
-                // Settings
-                .withField(WebUIField("auto_reboot", "Auto Reboot", WebUIFieldType::Boolean, "true"));
+            otaCard.withField(WebUIField("status", "Status", WebUIFieldType::Display, "Idle", "", true));
+            otaCard.withField(WebUIField("progress", "Progress", WebUIFieldType::Progress, "0%", "", true));
+            // Remote Update Section
+            otaCard.withField(WebUIField("update_url", "Update URL", WebUIFieldType::Text, ""));
+            otaCard.withField(WebUIField("check_now", "Check for Updates", WebUIFieldType::Button, ""));
+            otaCard.withField(WebUIField("start_update", "Download & Install", WebUIFieldType::Button, ""));
+            // Local Upload Section
+            otaCard.withField(WebUIField("firmware", "Upload Firmware", WebUIFieldType::File, "", ".bin,.bin.gz").api("/api/ota/upload"));
+            // Settings
+            otaCard.withField(WebUIField("auto_reboot", "Auto Reboot", WebUIFieldType::Boolean, "true"));
 
             otaCard.withRealTime(2000).withAPI("/api/ota/unified");
         } else {
             // Remote-only mode (no upload)
-            otaCard
-                .withField(WebUIField("status", "Status", WebUIFieldType::Display, "Idle", "", true))
-                .withField(WebUIField("progress", "Progress", WebUIFieldType::Display, "0%", "", true))
-                .withField(WebUIField("downloaded", "Downloaded", WebUIFieldType::Display, "0", " bytes", true))
-                .withField(WebUIField("update_url", "Firmware URL", WebUIFieldType::Text, ""))
-                .withField(WebUIField("check_now", "Check For Updates", WebUIFieldType::Button, ""))
-                .withField(WebUIField("start_update", "Download & Install", WebUIFieldType::Button, ""))
-                .withField(WebUIField("auto_reboot", "Auto Reboot", WebUIFieldType::Boolean, "true"))
-                .withRealTime(2000)
-                .withAPI("/api/ota/update");
+            otaCard.withField(WebUIField("status", "Status", WebUIFieldType::Display, "Idle", "", true));
+            otaCard.withField(WebUIField("progress", "Progress", WebUIFieldType::Display, "0%", "", true));
+            otaCard.withField(WebUIField("downloaded", "Downloaded", WebUIFieldType::Display, "0", " bytes", true));
+            otaCard.withField(WebUIField("update_url", "Firmware URL", WebUIFieldType::Text, ""));
+            otaCard.withField(WebUIField("check_now", "Check For Updates", WebUIFieldType::Button, ""));
+            otaCard.withField(WebUIField("start_update", "Download & Install", WebUIFieldType::Button, ""));
+            otaCard.withField(WebUIField("auto_reboot", "Auto Reboot", WebUIFieldType::Boolean, "true"));
+            otaCard.withRealTime(2000).withAPI("/api/ota/update");
         }
-        contexts.push_back(otaCard);
+        contexts.push_back(std::move(otaCard));
     }
 
 public:
