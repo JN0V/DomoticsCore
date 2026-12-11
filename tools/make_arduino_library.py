@@ -25,7 +25,6 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MARKER = ".made-by-make_arduino_library"
 EXAMPLES = ("CoreOnly", "Minimal")
 SKIP_HEADERS = {"DocMainpage.h"}
 UMBRELLA = """#pragma once
@@ -77,22 +76,38 @@ def generate_web_assets(dest: Path) -> None:
         shutil.copy2(generated, dest / "WebUIAssets.h")
 
 
+def made_by_this_script(out: Path) -> bool:
+    """An earlier copy: its library.properties and its umbrella header, as
+    this script writes them. No marker file is written, so none ships."""
+    props = out / "library.properties"
+    umbrella = out / "src" / "DomoticsCore.h"
+    if not (props.is_file() and umbrella.is_file()):
+        return False
+    try:
+        return umbrella.read_text(encoding="utf-8") == UMBRELLA and any(
+            line.strip() == "name=DomoticsCore"
+            for line in props.read_text(encoding="utf-8").splitlines()
+        )
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
 def build(out: Path) -> None:
     if out == ROOT or out in ROOT.parents or ROOT in out.parents:
         raise SystemExit(f"{out} contains or lies inside the repository: refused")
+    # The inputs first, so that a missing one leaves an earlier copy in place.
+    for name in ("library.properties",) + tuple(f"examples/{e}" for e in EXAMPLES):
+        if not (ROOT / name).exists():
+            raise SystemExit(f"{name} is missing from the repository")
     if out.exists():
         if not out.is_dir():
             raise SystemExit(f"{out} is not a folder")
         if any(out.iterdir()):
-            if not (out / MARKER).is_file():
+            if not made_by_this_script(out):
                 raise SystemExit(f"{out} is not empty and was not made by this script: refused")
             shutil.rmtree(out)
-    for name in ("library.properties",) + tuple(f"examples/{e}" for e in EXAMPLES):
-        if not (ROOT / name).exists():
-            raise SystemExit(f"{name} is missing from the repository")
     src = out / "src"
     src.mkdir(parents=True)
-    (out / MARKER).write_text("made by tools/make_arduino_library.py\n", encoding="utf-8")
 
     for comp in sorted(ROOT.glob("DomoticsCore-*")):
         inc = comp / "include"
