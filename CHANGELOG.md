@@ -30,6 +30,18 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 > 2.1.0 does. If you need the guarantee that a minor release never breaks you,
 > pin an exact version.
 
+## [2.14.1](https://github.com/JN0V/DomoticsCore/compare/v2.14.0...v2.14.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **core:** the 2.5.0 note's "13 entities" was never derived and no longer holds: the EventBus caps its queue by bytes (QueueCost::kBudgetBytes, 32 MQTT publish events: 26 272 B on ESP32, 26 656 B on ESP8266), not by entities, and a connect queues a few events, not one per entity ([5a2ea81](https://github.com/JN0V/DomoticsCore/commit/5a2ea815117522243c014c8fb2570cf624d37e76))
+* **domoticscore-core:** drain the shutdown-start poll ([#322](https://github.com/JN0V/DomoticsCore/issues/322)) ([db4217d](https://github.com/JN0V/DomoticsCore/commit/db4217de2c6dde204e8174b328091d59a6ebcc68))
+* **domoticscore-webui:** webUI: QuickControls is a location the ([#278](https://github.com/JN0V/DomoticsCore/issues/278)) ([0db2e21](https://github.com/JN0V/DomoticsCore/commit/0db2e21efb7a97138794a22062cc729b5c695f00))
+* **domoticscore:** define the webui update buffer once ([#329](https://github.com/JN0V/DomoticsCore/issues/329)) ([086aee9](https://github.com/JN0V/DomoticsCore/commit/086aee9d17604b75520b298b506edce644c7a70f))
+* generated WebUIAssets.h is a gitignored input the host ([#314](https://github.com/JN0V/DomoticsCore/issues/314)) ([e7a57b6](https://github.com/JN0V/DomoticsCore/commit/e7a57b61eb1537f264a15f9a64c2364a869fdccc))
+* shrink four ESP8266 stack frames under 1024 B ([#333](https://github.com/JN0V/DomoticsCore/issues/333)) ([39e8ae3](https://github.com/JN0V/DomoticsCore/commit/39e8ae3b3415bebc7d4ed3c19dfe59d1f89acd16))
+
 ## [2.14.0](https://github.com/JN0V/DomoticsCore/compare/v2.13.0...v2.14.0) (2026-11-25)
 
 
