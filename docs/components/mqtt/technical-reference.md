@@ -1,7 +1,7 @@
 <!-- workline
 sources: [DomoticsCore-MQTT/include/DomoticsCore/MQTT.h, DomoticsCore-MQTT/include/DomoticsCore/MQTTEvents.h, DomoticsCore-MQTT/include/DomoticsCore/MQTTWebUI.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_ESP32.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_ESP8266.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_HAL.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_Stub.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_impl.h]
 checked: e927998
-judged: 6a979a6
+judged: aea913d
 verified: agent:documentalist
 -->
 # DomoticsCore-MQTT -- Technical Reference
@@ -512,7 +512,7 @@ Defined in `MQTT.h` under namespace `DomoticsCore::Components`:
 
 ```cpp
 constexpr size_t MQTT_EVENT_TOPIC_SIZE = 128;    // Max topic length
-constexpr size_t MQTT_EVENT_PAYLOAD_SIZE = 700;   // Max payload (~600 bytes for HA discovery + headroom)
+constexpr size_t MQTT_EVENT_PAYLOAD_SIZE = 640;   // Max payload (~600 bytes for HA discovery + headroom)
 ```
 
 ### MQTTPublishEvent
@@ -520,7 +520,7 @@ constexpr size_t MQTT_EVENT_PAYLOAD_SIZE = 700;   // Max payload (~600 bytes for
 ```cpp
 struct MQTTPublishEvent {
     char topic[128];      // Null-terminated topic
-    char payload[700];    // Null-terminated payload
+    char payload[640];    // Null-terminated payload
     uint8_t qos = 0;
     bool retain = false;
 };
@@ -544,7 +544,7 @@ Used to request a subscription via EventBus.
 ```cpp
 struct MQTTMessageEvent {
     char topic[128];      // Received message topic
-    char payload[700];    // Received message payload
+    char payload[640];    // Received message payload
 };
 ```
 

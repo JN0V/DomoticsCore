@@ -1,6 +1,7 @@
 <!-- workline
 sources: [DomoticsCore-OTA/include/DomoticsCore/OTA.h, DomoticsCore-OTA/include/DomoticsCore/OTAEvents.h, DomoticsCore-OTA/include/DomoticsCore/OTAWebUI.h, DomoticsCore-OTA/include/DomoticsCore/Update_ESP32.h, DomoticsCore-OTA/include/DomoticsCore/Update_ESP8266.h, DomoticsCore-OTA/include/DomoticsCore/Update_HAL.h, DomoticsCore-OTA/include/DomoticsCore/Update_Stub.h, DomoticsCore-OTA/src/OTA.cpp, DomoticsCore-OTA/test/test_ota_esp32/test_ota_esp32.cpp, DomoticsCore-OTA/test/test_ota_esp8266/test_ota_esp8266.cpp]
 checked: f815f62
+judged: aea913d
 verified: agent:documentalist
 -->
 # DomoticsCore-OTA -- Technical Reference
@@ -549,9 +550,9 @@ Defined in `DomoticsCore/Update_HAL.h`. This is a routing header that includes t
 
 | Platform | Implementation Header | Notes |
 |----------|-----------------------|-------|
-| ESP32 | `Update_ESP32.h` (100 lines) | Direct flash write via ESP32 `Update` library |
-| ESP8266 | `Update_ESP8266.h` (120 lines) | Direct flash write using `Update.runAsync(true)` for async-safe writes |
-| Other | `Update_Stub.h` (48 lines) | No-op stub for native testing (all writes succeed) |
+| ESP32 | `Update_ESP32.h` (83 lines) | Direct flash write via ESP32 `Update` library |
+| ESP8266 | `Update_ESP8266.h` (106 lines) | Direct flash write using `Update.runAsync(true)` for async-safe writes |
+| Other | `Update_Stub.h` (84 lines) | No-op stub for native testing (all writes succeed) |
 
 ### Key HAL Functions Used
 
@@ -601,4 +602,4 @@ These private methods of `OTAComponent` are documented for maintainers and AI ag
 |----|----------|-------------|
 | C14 | ~~Minor~~ | **Resolved (BUG-21).** `EVENT_START` and `EVENT_END` are emitted on both the download and the upload path. See the event table above. |
 | C15 | Minor | `State::Applying` exists in the enum but `transition(State::Applying, ...)` is never called. |
-| BUG-1 | Minor | `OTAWebUI::getWebUIVersion()` returns hardcoded `"1.4.0"` instead of `"1.4.1"`. |
+| BUG-1 | ~~Minor~~ | **Resolved.** `OTAWebUI::getWebUIVersion()` returns the component's `metadata.version`, or an empty string without a component. |
