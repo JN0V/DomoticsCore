@@ -93,6 +93,8 @@ routing:
   # Steps the reconciler starts per run: the owner raised it with wip, 3 shipped.
   reconcile-max: 10
 
-# Cautious: the forge merges only what the owner accepted with the
-# label workline:accepted; nothing merges alone.
-merge: {autonomy: cautious}
+# Normal: workline's own routine pull requests merge with no label too,
+# such as the developer's fix of a reproduced bug once the reviewer read
+# its head; features and tasks still wait for the owner's
+# workline:accepted. A revert sends their kind back to the owner's yes.
+merge: {autonomy: normal}
