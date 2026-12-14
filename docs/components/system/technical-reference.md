@@ -1,13 +1,14 @@
 <!-- workline
 sources: [DomoticsCore-System/include/DomoticsCore/System.h, DomoticsCore-System/include/DomoticsCore/SystemConfig.h, DomoticsCore-System/include/DomoticsCore/SystemPersistence.h, DomoticsCore-System/include/DomoticsCore/SystemTelemetry.h, DomoticsCore-System/include/DomoticsCore/SystemWebUISetup.h, DomoticsCore-System/library.json]
 checked: 5adaa1e
+judged: 3d44cff
 verified: agent:documentalist
 -->
 # DomoticsCore-System -- Technical Reference
 
 > **All development MUST comply with the [DomoticsCore Constitution](../../../.specify/memory/constitution.md).**
 
-This document is the exhaustive API and behavior reference for the `DomoticsCore-System` component (v1.4.1). It covers every public class, struct, enum, method, configuration field, LED pattern, state transition, persistence key, event orchestration rule, and WebUI integration detail.
+This document is the exhaustive API and behavior reference for the `DomoticsCore-System` component (v1.12.0). It covers every public class, struct, enum, method, configuration field, LED pattern, state transition, persistence key, event orchestration rule, and WebUI integration detail.
 
 **Last verified against source:** 2026-03-10
 
@@ -528,7 +529,7 @@ The WiFi config save lambda is always set on the `WifiComponent` (via `setConfig
 
 ## Boot Diagnostics
 
-The first statement of `System::begin()` is `FlightRecorder::instance().begin(true)`: the RTC record of the last death is read and, if it describes one, held until step 6 (OBS-3; see the Core reference). When both Storage and SystemInfo components are enabled, `initBootDiagnosticsPersistence()` then:
+The first statement of `System::begin()` is `FlightRecorder::instance().begin(true)`: the RTC record of the last death is read and, if it describes one, held until step 9 (OBS-3; see the Core reference). When both Storage and SystemInfo components are enabled, `initBootDiagnosticsPersistence()` then:
 
 1. Loads `boot_count` from Storage and increments it, and pushes it into SystemInfo via `setBootCount()`.
 2. Writes the `bootdiag` blob (`SystemHelpers::persistBootDiagnostics()`): this boot's figures and the last death on record. An identical death — same build, reason and site — increments the blob's count instead of replacing the first occurrence; a clean boot carries the last death forward.
