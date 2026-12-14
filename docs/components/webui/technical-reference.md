@@ -1,13 +1,14 @@
 <!-- workline
 sources: [DomoticsCore-WebUI/include/DomoticsCore/BaseWebUIComponents.h, DomoticsCore-WebUI/include/DomoticsCore/IWebUIProvider.h, DomoticsCore-WebUI/include/DomoticsCore/WebUI.h, DomoticsCore-WebUI/include/DomoticsCore/WebUI/DeclaredApiHandler.h, DomoticsCore-WebUI/include/DomoticsCore/WebUI/ProviderRegistry.h, DomoticsCore-WebUI/include/DomoticsCore/WebUI/StreamingContextSerializer.h, DomoticsCore-WebUI/include/DomoticsCore/WebUI/WebResponse_HAL.h, DomoticsCore-WebUI/include/DomoticsCore/WebUI/WebServerManager.h, DomoticsCore-WebUI/include/DomoticsCore/WebUI/WebSocketHandler.h, DomoticsCore-WebUI/include/DomoticsCore/WebUI/WebUIConfig.h, DomoticsCore-WebUI/include/DomoticsCore/WebUI_ESP32.h, DomoticsCore-WebUI/include/DomoticsCore/WebUI_ESP8266.h, DomoticsCore-WebUI/include/DomoticsCore/WebUI_HAL.h, DomoticsCore-WebUI/include/DomoticsCore/WebUI_Stub.h]
 checked: 30ce588
+judged: 3d44cff
 verified: agent:documentalist
 -->
 # DomoticsCore-WebUI -- Technical Reference
 
 > **All development MUST comply with the [DomoticsCore Constitution](../../../.specify/memory/constitution.md).**
 
-This document provides the complete API reference for the DomoticsCore-WebUI component (v1.5.0). All types reside in namespace `DomoticsCore::Components` unless otherwise noted.
+This document provides the complete API reference for the DomoticsCore-WebUI component (v1.13.1). All types reside in namespace `DomoticsCore::Components` unless otherwise noted.
 
 ---
 
@@ -45,7 +46,7 @@ The main component class. It creates the async web server, discovers providers, 
 WebUIComponent(const WebUIConfig& cfg = WebUIConfig());
 ```
 
-Constructs the component with the given configuration. Sets `metadata.name = "WebUI"`, `metadata.version = "1.5.0"`, `metadata.author = "DomoticsCore"`, and `metadata.description = "Web dashboard and API component"`. Internally creates a `ProviderRegistry`, `WebServerManager`, and `WebSocketHandler`.
+Constructs the component with the given configuration. Sets `metadata.name = "WebUI"`, `metadata.version = "1.13.1"`, `metadata.author = "DomoticsCore"`, and `metadata.description = "Web dashboard and API component"`. Internally creates a `ProviderRegistry`, `WebServerManager`, and `WebSocketHandler`.
 
 ### IComponent Lifecycle
 
@@ -697,8 +698,8 @@ The following files exceed the Constitution VII 800-line file size limit. These 
 
 | File | Lines | Status |
 |------|-------|--------|
-| `WebUI.h` | 950 | Planned split into smaller units (server setup, API routes, self-provider) |
-| `StreamingContextSerializer.h` | 921 | Planned split (state machine is inherently sequential, but field sub-states could be extracted) |
+| `WebUI.h` | 892 | Planned split into smaller units (server setup, API routes, self-provider) |
+| `StreamingContextSerializer.h` | 777 | Planned split (state machine is inherently sequential, but field sub-states could be extracted) |
 | `Wifi.h` | 881 | Belongs to DomoticsCore-Wifi; tracked here as cross-component awareness per Constitution VII |
 
 These deviations are accepted under Constitution VII's roadmap provision. Refactoring is planned but deferred to avoid destabilizing the streaming serializer's pause/resume logic and the tightly coupled WebUI server setup.
@@ -708,3 +709,4 @@ These deviations are accepted under Constitution VII's roadmap provision. Refact
 ## Resolved (v2.0.1): SSE Broadcast Log Severity
 
 Fixed in v2.0.1: SSE broadcast log level changed from `DLOG_W` to `DLOG_D` (DEBUG). Routine broadcasts no longer pollute WARNING-level output. The low-heap guard (line 933) still correctly uses `DLOG_W`.
+Fixed in v2.0.1: SSE broadcast log level changed from `DLOG_W` to `DLOG_D` (DEBUG). Routine broadcasts no longer pollute WARNING-level output. The low-heap guard (line 873) still correctly uses `DLOG_W`.
