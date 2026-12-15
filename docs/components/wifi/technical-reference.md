@@ -1,6 +1,7 @@
 <!-- workline
 sources: [DomoticsCore-Wifi/include/DomoticsCore/INetworkProvider.h, DomoticsCore-Wifi/include/DomoticsCore/IPAddress_Stub.h, DomoticsCore-Wifi/include/DomoticsCore/WiFiServer_ESP32.h, DomoticsCore-Wifi/include/DomoticsCore/WiFiServer_ESP8266.h, DomoticsCore-Wifi/include/DomoticsCore/WiFiServer_HAL.h, DomoticsCore-Wifi/include/DomoticsCore/WiFiServer_Stub.h, DomoticsCore-Wifi/include/DomoticsCore/Wifi.h, DomoticsCore-Wifi/include/DomoticsCore/WifiEvents.h, DomoticsCore-Wifi/include/DomoticsCore/WifiWebUI.h, DomoticsCore-Wifi/include/DomoticsCore/Wifi_ESP32.h, DomoticsCore-Wifi/include/DomoticsCore/Wifi_ESP8266.h, DomoticsCore-Wifi/include/DomoticsCore/Wifi_HAL.h, DomoticsCore-Wifi/include/DomoticsCore/Wifi_Stub.h]
 checked: 636748e
+judged: 992d91b
 verified: agent:documentalist
 -->
 # DomoticsCore-Wifi -- Technical Reference
@@ -104,11 +105,11 @@ struct WifiConfig {
 ### Constructor
 
 ```cpp
-WifiComponent(const String& ssid = "", const String& password = "")
+WifiComponent(const String& initialSsid = "", const String& initialPassword = "")
 ```
 
-- `ssid`: Target WiFi network name. If empty, the component starts in AP-only mode.
-- `password`: WiFi network password.
+- `initialSsid`: Target WiFi network name. If empty, the component starts in AP-only mode.
+- `initialPassword`: WiFi network password.
 
 **Internal defaults:**
 - `reconnectTimer`: 5000 ms
@@ -117,7 +118,7 @@ WifiComponent(const String& ssid = "", const String& password = "")
 - `staFallbackTimer_`: 30000 ms (disabled at start)
 - `rebootTimer_`: 1500 ms (disabled at start)
 
-Sets `metadata.name = "Wifi"`, `metadata.version = "1.4.1"`.
+Sets `metadata.name = "Wifi"`, `metadata.version = "1.8.1"`.
 
 ### Lifecycle Methods
 
@@ -407,7 +408,7 @@ The `wifi_scan` card carries two more:
 | Method | Signature | Description |
 |--------|-----------|-------------|
 | `getWebUIName()` | `String getWebUIName() const override` | Returns `wifi->metadata.name` (or `"Wifi"` if null) |
-| `getWebUIVersion()` | `String getWebUIVersion() const override` | Returns `wifi->metadata.version` (or `"1.4.1"` if null) |
+| `getWebUIVersion()` | `String getWebUIVersion() const override` | Returns `wifi->metadata.version` (or an empty `String` if null) |
 | `setConfigSaveCallback()` | `void setConfigSaveCallback(std::function<void(const WifiConfig&)>)` | Optional callback for unified config persistence |
 
 ### Pending State
