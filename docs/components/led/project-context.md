@@ -1,8 +1,9 @@
 <!-- workline
 sources: [DomoticsCore-LED/library.json, DomoticsCore-LED/platformio.ini, DomoticsCore-LED/include/DomoticsCore/LED.h, DomoticsCore-LED/include/DomoticsCore/LEDWebUI.h, DomoticsCore-LED/test/test_led_types/test_led_types.cpp, DomoticsCore-LED/test/test_led_component/test_led_component.cpp, DomoticsCore-LED/examples/BasicLED/src/main.cpp, DomoticsCore-LED/examples/BasicLED/platformio.ini, DomoticsCore-LED/examples/LEDWithWebUI/src/main.cpp, DomoticsCore-LED/examples/LEDWithWebUI/platformio.ini]
 checked: ae5715e
-judged: b678013
+judged: 0abd34b
 verified: agent:documentalist
+judged-in-parts: 0abd34b
 -->
 
 # DomoticsCore-LED -- Project Context (AI Agent Reference)
@@ -20,7 +21,7 @@ This document is intended for AI coding agents working on the DomoticsCore-LED c
 | **Library name** | `DomoticsCore-LED` |
 | **Component class** | `DomoticsCore::Components::LEDComponent` |
 | **Registered name** | `"LED"` (set in `metadata.name`) |
-| **Version** | `1.6.0` (must match in both `library.json` and `metadata.version`) |
+| **Version** | `1.6.1` (must match in both `library.json` and `metadata.version`) |
 | **Category** | `Hardware` |
 | **Platforms** | `espressif32`, `espressif8266` |
 | **Framework** | Arduino |
@@ -69,7 +70,7 @@ All paths are relative to the repository root.
 
 | Dependency | Version | Purpose |
 |------------|---------|---------|
-| `DomoticsCore-Core` | `^1.3.0` | Provides `IComponent`, `Core`, `Timer` (contains `NonBlockingDelay`), `Platform_HAL`, `Logger` |
+| `DomoticsCore-Core` | `>=1.3.0` | Provides `IComponent`, `Core`, `Timer` (contains `NonBlockingDelay`), `Platform_HAL`, `Logger` |
 
 `LED.h` includes `<DomoticsCore/IComponent.h>`, `<DomoticsCore/Timer.h>`, `<DomoticsCore/Platform_HAL.h>`, `<vector>`, and `<cmath>`.
 
