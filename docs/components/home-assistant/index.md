@@ -2,6 +2,7 @@
 sources: [DomoticsCore-HomeAssistant/library.json, DomoticsCore-HomeAssistant/include/DomoticsCore/HAAlarmControlPanel.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HABinarySensor.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HAButton.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HAEntity.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HAEvents.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HALight.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HASensor.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HASwitch.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HomeAssistant.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HomeAssistantWebUI.h]
 checked: ae5715e
 judged: 6a979a6
+judged-in-parts: 0abd34b
 -->
 
 # DomoticsCore-HomeAssistant -- Documentation Index
@@ -14,7 +15,7 @@ judged: 6a979a6
 
 DomoticsCore-HomeAssistant is the Home Assistant MQTT Discovery integration component for the DomoticsCore IoT framework. It provides automatic entity registration, state management, and command handling for ESP32/ESP8266 devices via the HA MQTT Discovery protocol.
 
-**Architecture:** Header-only library, EventBus-driven (no direct MQTT client reference).
+**Architecture:** Header-only library; publishing and subscribing go through the EventBus.
 
 **v2.0.0 Breaking Change:** Per-entity callbacks removed. All commands are now delivered via the `ha/command` EventBus event carrying an `HACommandEvent` struct.
 
