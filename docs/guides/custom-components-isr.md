@@ -1,6 +1,7 @@
 <!-- workline
 sources: [DomoticsCore-Core/include/DomoticsCore/IComponent.h, DomoticsCore-Core/include/DomoticsCore/CoreLog_HAL.h]
 checked: 500862d
+judged: 27880c0
 -->
 
 Part of [Creating Custom Components](custom-components.md).
