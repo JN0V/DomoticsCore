@@ -1,6 +1,7 @@
 <!-- workline
 sources: [DomoticsCore-Core/include/DomoticsCore/Core.h, DomoticsCore-Core/include/DomoticsCore/IComponent.h, DomoticsCore-System/include/DomoticsCore/System.h]
 checked: 500862d
+judged-in-parts: 894d731
 -->
 
 Part of [Creating Custom Components](custom-components.md).
@@ -117,12 +118,11 @@ core.getEventBus().subscribe("wifi/sta/connected", [mqttComp](const void* payloa
     }
 });
 
-// MQTT → HomeAssistant: Trigger discovery when MQTT connects
-core.getEventBus().subscribe("mqtt/connected", [haComp](const void*) {
-    if (haComp->getStatistics().entityCount > 0) {
-        haComp->publishDiscovery();
-    }
+// HomeAssistant: log when discovery has been published
+core.getEventBus().subscribe("ha/discovery_published", [](const void* payload) {
+    int count = payload ? *static_cast<const int*>(payload) : 0;
+    DLOG_I(LOG_SYSTEM, "Home Assistant discovery published (%d entities)", count);
 });
 ```
 
-This ensures proper timing: WiFi must be up before MQTT connects, and MQTT must be connected before Home Assistant discovery is published.
+This ensures proper timing: WiFi must be up before MQTT connects.
