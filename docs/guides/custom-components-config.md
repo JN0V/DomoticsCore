@@ -1,6 +1,7 @@
 <!-- workline
 sources: [DomoticsCore-Core/include/DomoticsCore/ComponentConfig.h, DomoticsCore-Core/include/DomoticsCore/Core.h, DomoticsCore-Core/include/DomoticsCore/IComponent.h, DomoticsCore-Core/include/DomoticsCore/Timer.h, DomoticsCore-System/include/DomoticsCore/System.h, DomoticsCore-Storage/include/DomoticsCore/Storage.h]
 checked: 500862d
+judged-in-parts: fc048b7
 -->
 
 Part of [Creating Custom Components](custom-components.md).
@@ -11,7 +12,7 @@ Part of [Creating Custom Components](custom-components.md).
 
 **Critical Rule:** If your component has a configuration structure and you want to load it from Storage AFTER component creation, you **MUST** provide a `setConfig()` method.
 
-**Why?** Components are created and initialized (`begin()` called) BEFORE the Storage component is available. To support loading configuration from Storage, components need a way to update their configuration after initialization.
+**Why?** Components are created and initialized (`begin()` called) BEFORE configuration is loaded from Storage. To support loading configuration from Storage, components need a way to update their configuration after initialization.
 
 ### Configuration Structure
 
@@ -120,7 +121,7 @@ void onConfigChanged(const MyComponentConfig& cfg) {
 - `HomeAssistantComponent` - node ID, discovery prefix
 
 ❌ **Don't need `setConfig()`:**
-- `StorageComponent` - initialized first, config at construction only
+- `StorageComponent` - config at construction only
 - `CoreComponent` - no persistent config
 - Simple hardware components without configuration
 
