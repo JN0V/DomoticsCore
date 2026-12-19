@@ -6,6 +6,10 @@ Checks that:
   in that component's C++ sources (include/ and src/).
 - Optionally, the root library.json version matches the Git tag vX.Y.Z
   when running in CI on a tag or when --check-tag is requested.
+- library.properties carries the root library.json version. Run on the
+  Arduino copy (tools/make_arduino_library.py's output: no library.json,
+  src/DomoticsCore.h), library.properties is the manifest: its version must
+  be vX.Y.Z, and match the tag when one is checked.
 
 Intended to be called from GitHub Actions and locally.
 """
@@ -277,17 +281,68 @@ def check_root_vs_components(root: Path, errors: list) -> bool:
     return True
 
 
+def read_properties_version(root: Path) -> Optional[str]:
+    """The version= line of library.properties, or None without one."""
+    props = root / "library.properties"
+    if not props.is_file():
+        return None
+    m = re.search(r"^version=(.*)$", props.read_text(encoding="utf-8"), flags=re.M)
+    return m.group(1).strip() if m else None
+
+
+def is_arduino_copy(root: Path) -> bool:
+    """The copy tools/make_arduino_library.py builds: one src/ with the
+    umbrella header, library.properties as its only manifest, no library.json."""
+    return (
+        not (root / "library.json").is_file()
+        and (root / "library.properties").is_file()
+        and (root / "src" / "DomoticsCore.h").is_file()
+    )
+
+
 def check_properties_vs_root(root: Path, errors: list) -> bool:
-    """Ensure library.properties (the Arduino registry) carries the root version."""
+    """Ensure library.properties (the Arduino registry) carries the root version.
+
+    In the Arduino copy, library.properties is the manifest itself: its
+    version must only be a valid vX.Y.Z (the tag check compares it).
+    """
     props = root / "library.properties"
     if not props.is_file():
         return True
-    m = re.search(r"^version=(.*)$", props.read_text(encoding="utf-8"), flags=re.M)
+    found = read_properties_version(root)
+    if is_arduino_copy(root):
+        try:
+            parse_semver(found or "")
+        except ValueError as e:
+            errors.append(f"{RULE_PROPS}: library.properties of the Arduino copy: {e}")
+            return False
+        return True
     root_lib = root / "library.json"
     root_version = load_json(root_lib).get("version") if root_lib.is_file() else None
-    if not m or m.group(1).strip() != root_version:
-        found = m.group(1).strip() if m else "none"
-        errors.append(f"{RULE_PROPS}: library.properties version {found} does not match root library.json {root_version}")
+    if found != root_version:
+        errors.append(f"{RULE_PROPS}: library.properties version {found or 'none'} does not match root library.json {root_version}")
+        return False
+    return True
+
+
+def check_copy_against_tag(root: Path, args: argparse.Namespace, errors: list) -> bool:
+    """In the Arduino copy, the tag check compares library.properties' version."""
+    tag_name = extract_tag_from_env_or_arg(args)
+    if not (args.check_tag or tag_name is not None):
+        return True
+    if not tag_name:
+        errors.append(f"{RULE_TAG}: Tag check requested but no tag provided and GITHUB_REF is not a tag")
+        return False
+    m = re.match(r"^v?(\d+\.\d+\.\d+)$", tag_name)
+    if not m:
+        errors.append(f"{RULE_TAG}: Tag '{tag_name}' does not look like vX.Y.Z")
+        return False
+    version = read_properties_version(root)
+    if version != m.group(1):
+        errors.append(
+            f"{RULE_TAG}: Arduino copy version mismatch for tag {tag_name}: library.properties={version} "
+            f"!= tag={m.group(1)}"
+        )
         return False
     return True
 
@@ -300,9 +355,16 @@ def main() -> None:
         print(f"Repository root does not exist: {root}", file=sys.stderr)
         sys.exit(1)
 
-    ok_components, errors = check_component_versions(root, verbose=args.verbose)
-    ok_tag = check_root_against_tag(root, args, errors)
-    ok_root_vs_components = check_root_vs_components(root, errors)
+    if is_arduino_copy(root):
+        # The copy has no library.json and no components: its manifest is
+        # library.properties, checked on its own and against the tag.
+        errors: list = []
+        ok_components = ok_root_vs_components = True
+        ok_tag = check_copy_against_tag(root, args, errors)
+    else:
+        ok_components, errors = check_component_versions(root, verbose=args.verbose)
+        ok_tag = check_root_against_tag(root, args, errors)
+        ok_root_vs_components = check_root_vs_components(root, errors)
     ok_properties = check_properties_vs_root(root, errors)
 
     if errors:
