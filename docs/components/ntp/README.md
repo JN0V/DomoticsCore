@@ -2,6 +2,7 @@
 sources: [DomoticsCore-NTP/library.json, DomoticsCore-NTP/include/DomoticsCore/NTP.h, DomoticsCore-NTP/include/DomoticsCore/NTPEvents.h, DomoticsCore-NTP/include/DomoticsCore/NTPWebUI.h, DomoticsCore-NTP/include/DomoticsCore/NTP_ESP32.h, DomoticsCore-NTP/include/DomoticsCore/NTP_ESP8266.h, DomoticsCore-NTP/include/DomoticsCore/NTP_HAL.h, DomoticsCore-NTP/include/DomoticsCore/NTP_Stub.h, DomoticsCore-NTP/test/test_ntp_component/test_ntp_component.cpp]
 checked: ae5715e
 judged: 6a979a6
+judged-in-parts: bf6334b
 -->
 
 # DomoticsCore-NTP Component
@@ -96,17 +97,17 @@ lib_deps =
 
 | File | Lines | Role |
 |---|---|---|
-| `NTP.h` | 524 | `NTPConfig`, `NTPStatistics`, `Timezones`, `NTPComponent` |
+| `NTP.h` | 583 | `NTPConfig`, `NTPStatistics`, `Timezones`, `NTPComponent` |
 | `NTPEvents.h` | 21 | Event topic constants (`ntp/synced`, `ntp/sync_failed`) |
-| `NTP_HAL.h` | 95 | HAL routing header, backward-compatible API |
-| `NTP_ESP32.h` | 49 | ESP32 `esp_sntp` implementation |
-| `NTP_ESP8266.h` | 79 | ESP8266 implementation on lwIP's `sntp` client |
-| `NTP_Stub.h` | 27 | No-op stubs for native/test builds |
-| `NTPWebUI.h` | 338 | WebUI provider, 29-entry timezone lookup table |
+| `NTP_HAL.h` | 94 | HAL routing header, backward-compatible API |
+| `NTP_ESP32.h` | 77 | ESP32 `esp_sntp` implementation |
+| `NTP_ESP8266.h` | 80 | ESP8266 implementation on lwIP's `sntp` client |
+| `NTP_Stub.h` | 75 | No-op stubs for native/test builds |
+| `NTPWebUI.h` | 341 | WebUI provider, 29-entry timezone lookup table |
 
 ## Testing
 
-36 native unit tests in `DomoticsCore-NTP/test/test_ntp_component/test_ntp_component.cpp` covering events, lifecycle, configuration, sync status, timezones, callbacks, uptime, edge cases, and memory stability.
+37 native unit tests in `DomoticsCore-NTP/test/test_ntp_component/test_ntp_component.cpp` covering events, lifecycle, configuration, sync status, timezones, callbacks, uptime, edge cases, and memory stability.
 
 ## License
 

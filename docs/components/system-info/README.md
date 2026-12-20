@@ -1,6 +1,7 @@
 <!-- workline
 sources: [DomoticsCore-SystemInfo/include/DomoticsCore/SystemInfo.h, DomoticsCore-SystemInfo/include/DomoticsCore/SystemInfoWebUI.h, DomoticsCore-SystemInfo/library.json, DomoticsCore-Core/include/DomoticsCore/Core.h, DomoticsCore-Core/include/DomoticsCore/IComponent.h, DomoticsCore-Core/include/DomoticsCore/Platform_HAL.h]
 checked: ae5715e
+judged-in-parts: bf6334b
 -->
 # DomoticsCore-SystemInfo
 
