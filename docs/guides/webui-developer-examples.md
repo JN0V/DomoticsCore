@@ -1,6 +1,7 @@
 <!-- workline
 sources: [DomoticsCore-WebUI/include/DomoticsCore/IWebUIProvider.h]
 checked: b17f0a1
+judged-in-parts: 3a4db78
 -->
 Part of the [WebUI Developer Guide](webui-developer.md).
 
