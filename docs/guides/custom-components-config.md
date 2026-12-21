@@ -1,6 +1,6 @@
 <!-- workline
 sources: [DomoticsCore-Core/include/DomoticsCore/ComponentConfig.h, DomoticsCore-Core/include/DomoticsCore/Core.h, DomoticsCore-Core/include/DomoticsCore/IComponent.h, DomoticsCore-Core/include/DomoticsCore/Timer.h, DomoticsCore-System/include/DomoticsCore/System.h, DomoticsCore-Storage/include/DomoticsCore/Storage.h]
-checked: 500862d
+judged: 500862d
 -->
 
 Part of [Creating Custom Components](custom-components.md).
