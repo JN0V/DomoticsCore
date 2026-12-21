@@ -1,6 +1,6 @@
 <!-- workline
 sources: [DomoticsCore-Core/include/DomoticsCore/Core.h, DomoticsCore-Core/include/DomoticsCore/IComponent.h, DomoticsCore-System/include/DomoticsCore/System.h]
-checked: 500862d
+judged: 500862d
 judged-in-parts: 894d731
 -->
 
