@@ -2,6 +2,7 @@
 sources: [DomoticsCore-SystemInfo/examples/BasicSystemInfo/platformio.ini, DomoticsCore-SystemInfo/examples/BasicSystemInfo/src/main.cpp, DomoticsCore-SystemInfo/examples/SystemInfoWithWebUI/platformio.ini, DomoticsCore-SystemInfo/examples/SystemInfoWithWebUI/src/main.cpp, DomoticsCore-SystemInfo/include/DomoticsCore/SystemInfo.h, DomoticsCore-SystemInfo/include/DomoticsCore/SystemInfoWebUI.h, DomoticsCore-SystemInfo/library.json, DomoticsCore-SystemInfo/platformio.ini, DomoticsCore-SystemInfo/test/test_systeminfo_api/test_systeminfo_api.cpp, DomoticsCore-SystemInfo/test/test_systeminfo_boot/test_systeminfo_boot.cpp, DomoticsCore-SystemInfo/test/test_systeminfo_metrics/test_systeminfo_metrics.cpp]
 checked: ae5715e
 verified: agent:documentalist
+judged-in-parts: b4b4ad7
 -->
 # DomoticsCore-SystemInfo -- Project Context
 
@@ -16,7 +17,7 @@ This file provides structured context for AI assistants and developers working o
 | Property | Value |
 |----------|-------|
 | **Name** | DomoticsCore-SystemInfo |
-| **Version** | 1.4.0 |
+| **Version** | 1.8.1 |
 | **Type Key** | `system_info` |
 | **Metadata Name** | `"System Info"` |
 | **Description** | Runtime diagnostic component: system metrics, CPU/heap, uptime, boot diagnostics |
@@ -58,8 +59,8 @@ This file provides structured context for AI assistants and developers working o
 | File | Coverage Area |
 |------|---------------|
 | `DomoticsCore-SystemInfo/test/test_systeminfo_api/test_systeminfo_api.cpp` | Component creation, configuration, lifecycle (begin/loop/shutdown), boot count. 12 tests. |
-| `DomoticsCore-SystemInfo/test/test_systeminfo_boot/test_systeminfo_boot.cpp` | Boot diagnostics, reset reason, boot count persistence, boot heap capture, struct defaults. 18 tests. |
-| `DomoticsCore-SystemInfo/test/test_systeminfo_metrics/test_systeminfo_metrics.cpp` | Metrics collection, format helpers, update interval, HAL integration. 15 tests. |
+| `DomoticsCore-SystemInfo/test/test_systeminfo_boot/test_systeminfo_boot.cpp` | Boot diagnostics, reset reason and detail, core dump, boot count, boot heap capture, struct defaults. 33 tests. |
+| `DomoticsCore-SystemInfo/test/test_systeminfo_metrics/test_systeminfo_metrics.cpp` | Metrics collection, format helpers, update interval, HAL integration. 14 tests. |
 
 ---
 
@@ -83,7 +84,7 @@ This file provides structured context for AI assistants and developers working o
 
 ### `BootDiagnostics` (struct)
 
-- Captures volatile boot-time data: reset reason, free heap, min free heap.
+- Captures volatile boot-time data: reset reason, reset detail, core dump status, free heap, min free heap (where tracked).
 - `bootCount` managed by `System` via `Storage` (not by `SystemInfo`).
 - Helper methods delegate to `HAL::Platform` for reset reason interpretation.
 
@@ -91,7 +92,7 @@ This file provides structured context for AI assistants and developers working o
 
 - Inherits from `CachingWebUIProvider`.
 - Composition-based: holds a non-owning pointer to `SystemInfoComponent`.
-- Exposes three WebUI contexts: `system_info` (static), `system_metrics` (real-time), `system_settings` (editable).
+- Exposes three WebUI contexts: `system_info` (static), `system_metrics` (real-time, only with `enableMemoryInfo`), `system_settings` (editable).
 - Uses `LazyState<SystemInfoState>` for efficient change detection on settings.
 - Supports an optional device-name-changed callback for persistence.
 
@@ -101,7 +102,7 @@ This file provides structured context for AI assistants and developers working o
 
 ### Build Dependencies (library.json)
 
-The `library.json` declares **no external dependencies** (`"dependencies": []`). All required interfaces are provided by DomoticsCore-Core at the framework level.
+The `library.json` declares one dependency, `DomoticsCore-Core` (`>=1.4.0`). All required interfaces are provided by DomoticsCore-Core at the framework level.
 
 ### Implicit Framework Dependencies
 
@@ -110,7 +111,7 @@ The `library.json` declares **no external dependencies** (`"dependencies": []`).
 | `DomoticsCore-Core` | `IComponent`, `Platform_HAL`, `DLOG_*` logging macros, `ComponentStatus` |
 | `DomoticsCore-Core` (WebUI only) | `IWebUIProvider`, `CachingWebUIProvider`, `BaseWebUIComponents`, `LazyState`, `WebUIContext`, `WebUIField` |
 | `DomoticsCore-Core` (WebUI only) | `MemoryManager` (for memory profile name) |
-| `ArduinoJson` (WebUI only) | JSON serialisation in `getWebUIData()` and `handleWebUIRequest()` |
+| `ArduinoJson` (WebUI only) | JSON serialisation in `getWebUIData()` |
 
 ### Runtime Collaborators
 
@@ -170,20 +171,20 @@ The `loop()` method uses `HAL::Platform::getMillis()` with interval comparison. 
 | Principle | Status | Notes |
 |-----------|--------|-------|
 | I. SOLID | Compliant | SRP (metrics only), DIP (depends on IComponent abstraction), ISP (minimal public API). |
-| II. TDD | Compliant | 45 unit tests across 3 test suites covering API, boot diagnostics, and metrics. |
+| II. TDD | Compliant | 75 unit tests across 5 test suites covering API, boot diagnostics, metrics, WebUI, and log output. |
 | III. KISS | Compliant | Header-only, zero external dependencies, simple struct-based data model. |
 | IV. YAGNI | Compliant | No speculative features. Only metrics that are actually used. |
-| V. Performance First | Compliant | Cached metrics with configurable interval. EMA avoids allocation. `formatBytes` uses stack-local Strings. |
+| V. Performance First | Compliant | Cached metrics with configurable interval. `formatBytes` uses stack-local Strings. |
 | VI. EventBus | N/A | No inter-component events emitted (read-only diagnostic data). |
-| VII. File Size | Compliant | `SystemInfo.h` is 264 lines. `SystemInfoWebUI.h` is 165 lines. Both well under the 800-line limit. |
-| VIII. Progressive Refactoring | Compliant | Evolved from v1.0 to v1.4.0 with incremental additions (boot diagnostics, CPU load, WebUI). |
+| VII. File Size | Compliant | `SystemInfo.h` is 322 lines. `SystemInfoWebUI.h` is 206 lines. Both well under the 800-line limit. |
+| VIII. Progressive Refactoring | Compliant | Evolved from v1.0 to v1.8.1 with incremental additions (boot diagnostics, WebUI). |
 | IX. HAL Isolation | Compliant | Zero `#ifdef` in component code. All platform calls go through `HAL::Platform::*`. |
 | X. Non-Blocking Timer | Compliant | Uses `HAL::Platform::getMillis()` interval check. No `delay()` calls. |
 | XI. Centralized Storage | Compliant | Does not access Storage directly. Boot count set externally by `System`. |
 | XII. Multi-Registry | Compliant | `library.json` present with correct structure. |
 | XIII. Anti-Pattern Avoidance | Compliant | No singletons, no god objects, no circular dependencies. |
 | XIV. Memory Leak Prevention | Compliant | No dynamic allocation in hot path. Metrics struct is pre-allocated. String formatting uses local scope. |
-| XV. Semantic Versioning | Compliant | `library.json` version `1.4.0` matches `metadata.version` in constructor. |
+| XV. Semantic Versioning | Compliant | `library.json` version `1.8.1` matches `metadata.version` in constructor. |
 
 ---
 
