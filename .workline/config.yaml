@@ -78,6 +78,11 @@ roles:
       ai-max-tokens: 600000
 
 routing:
+  # What the loop starts, once WORKLINE_LOOP_DISPATCH is true: the reconcile
+  # an hour after the last one, as the heartbeat did, and the merge. The
+  # crons of workline-gardening.yml and workline-sample.yml keep the
+  # backlog, the docs and the sample: timed here too, they would run twice.
+  timed: {reconcile: {gap: 60}, backlog: off, docs: off, sample: off}
   # Before a push, the committer checks the commits leaving the machine; the
   # documentalist only counts the docs they made suspect. On a pull
   # request, the committer and the documentalist, the tester's guard on its
