@@ -86,9 +86,9 @@ else
         PLATFORMIO_BUILD_DIR="$SU_BUILD" PLATFORMIO_BUILD_FLAGS="-fstack-usage" \
         pio run -e esp8266dev > /dev/null) && \
        python3 tools/check_stack_usage.py --limit 1024 "$SU_BUILD/esp8266dev"; then
-        echo -e "${GREEN}✓ No ESP8266 frame over 1024 B but the named exceptions${NC}"
+        echo -e "${GREEN}✓ ESP8266 stack check ran: any frame over 1024 B is named in a warning above, not a failure${NC}"
     else
-        echo -e "${RED}✗ ESP8266 stack check failed${NC}"
+        echo -e "${RED}✗ ESP8266 FullStack build with -fstack-usage failed${NC}"
         ERRORS=$((ERRORS + 1))
     fi
     rm -rf "$SU_BUILD"
