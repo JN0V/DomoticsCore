@@ -78,6 +78,12 @@ roles:
       ai-max-tokens: 600000
 
 routing:
+  # What the loop starts, once WORKLINE_LOOP_DISPATCH is true: the reconcile
+  # an hour after the last one, as the heartbeat did, and the merge. The
+  # docs and the sample keep their crons: GitHub starts those hours late, so
+  # timed here too they would run twice. The backlog keeps its nightly run
+  # alone: an Urgent issue, or a Ready column run low, waits for it.
+  timed: {reconcile: {gap: 60}, backlog: off, docs: off, sample: off}
   # Before a push, the committer checks the commits leaving the machine; the
   # documentalist only counts the docs they made suspect. On a pull
   # request, the committer and the documentalist, the tester's guard on its
