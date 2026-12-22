@@ -50,11 +50,13 @@ fi
 echo ""
 
 echo "3. Checking file sizes (max 800 lines)..."
+# Count code lines only (constitution VII): blank lines and lines holding
+# nothing but a // comment are not counted.
 OVERSIZED=0
 while IFS= read -r -d '' file; do
-    lines=$(wc -l < "$file")
+    lines=$(grep -cvE '^[[:space:]]*(//.*)?$' "$file" || true)
     if [ "$lines" -gt 800 ]; then
-        echo -e "${RED}✗ $file has $lines lines (max 800)${NC}"
+        echo -e "${RED}✗ $file has $lines code lines (max 800)${NC}"
         OVERSIZED=$((OVERSIZED + 1))
     fi
 done < <(find . -type f \( -name "*.h" -o -name "*.cpp" \) -not -path "./.pio/*" -not -path "./*/\.pio/*" -not -path "*/Generated/*" -print0)
@@ -76,17 +78,21 @@ fi
 echo ""
 
 echo "4b. Checking ESP8266 stack frames (FullStack esp8266dev, -fstack-usage, 1024 B)..."
-SU_BUILD=$(mktemp -d)
-if (cd DomoticsCore-System/examples/FullStack && \
-    PLATFORMIO_BUILD_DIR="$SU_BUILD" PLATFORMIO_BUILD_FLAGS="-fstack-usage" \
-    pio run -e esp8266dev > /dev/null) && \
-   python3 tools/check_stack_usage.py --limit 1024 "$SU_BUILD/esp8266dev"; then
-    echo -e "${GREEN}✓ No ESP8266 frame over 1024 B but the named exceptions${NC}"
+if [ ! -d DomoticsCore-System/examples/FullStack ]; then
+    echo -e "${YELLOW}⚠ DomoticsCore-System/examples/FullStack not found, skipping${NC}"
 else
-    echo -e "${RED}✗ ESP8266 stack check failed${NC}"
-    ERRORS=$((ERRORS + 1))
+    SU_BUILD=$(mktemp -d)
+    if (cd DomoticsCore-System/examples/FullStack && \
+        PLATFORMIO_BUILD_DIR="$SU_BUILD" PLATFORMIO_BUILD_FLAGS="-fstack-usage" \
+        pio run -e esp8266dev > /dev/null) && \
+       python3 tools/check_stack_usage.py --limit 1024 "$SU_BUILD/esp8266dev"; then
+        echo -e "${GREEN}✓ No ESP8266 frame over 1024 B but the named exceptions${NC}"
+    else
+        echo -e "${RED}✗ ESP8266 stack check failed${NC}"
+        ERRORS=$((ERRORS + 1))
+    fi
+    rm -rf "$SU_BUILD"
 fi
-rm -rf "$SU_BUILD"
 echo ""
 
 echo "5. Building examples (if build_all_examples.sh exists)..."
