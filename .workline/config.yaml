@@ -23,7 +23,7 @@ roles:
       # The weekly sample (workline ADR-0015): the gardening vouches with
       # Sonnet, so Opus reads. Nothing vouched for before the merge of #119,
       # the first engine on main that earns `checked` (v0.2.1), is sampled.
-      sample: {judge: "claude:opus", after: ab2876ae9f5c20fa1128aae15e16f36c1bc3d118}
+      sample: {judge: "claude:claude-opus-5-5", after: ab2876ae9f5c20fa1128aae15e16f36c1bc3d118}
   product-owner:
     settings:
       # A draft or a question waits the default 24 h. The line runs on a
