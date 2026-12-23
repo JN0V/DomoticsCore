@@ -23,6 +23,7 @@ WiFi connectivity component for DomoticsCore with optional WebUI provider.
 - STA connection attempts are non-blocking; reconnection is managed by the component.
 - AP can be enabled/disabled independently from STA; STA+AP mode is supported.
 - Async scanning avoids watchdog resets and updates results in the background.
+- Rescue access point (ESP32 only): with `WifiConfig::rescueAPDelay` set, a device whose network stays lost that long opens its own AP (`apSSID`, `apPassword` of 8+ characters, never open) so a phone can correct the settings in the WebUI; it keeps trying the network and closes the AP when it is back. Nothing is saved by it. `0`, the default, is off. Not on the ESP8266.
 
 ## Usage
 

@@ -84,13 +84,13 @@ Mock support is provided by `tests/mocks/MockWifiHAL.h` in the project root `tes
 - **Inherits**: `IComponent`, `INetworkProvider`
 - **Responsibilities**: WiFi STA/AP lifecycle, non-blocking connection, reconnection, async scanning, mode switching
 - **State**: `wifiEnabled`, `apEnabled`, `ssid`, `password`, `apSSID_`, `apPassword_`, `scanInProgress`, `isConnecting`, `shouldConnect`, `connectionTimeoutMs_` (15s, `connectionTimeout`)
-- **Timers**: `reconnectTimer` (5s, `reconnectInterval`), `statusTimer` (30s), `connectionTimer` (100ms), `staFallbackTimer_` (30s), `rebootTimer_` (1.5s)
+- **Timers**: `reconnectTimer` (5s, `reconnectInterval`), `statusTimer` (30s), `connectionTimer` (100ms), `staFallbackTimer_` (30s), `rebootTimer_` (1.5s), `rescueTimer_` (`rescueAPDelay`, the outage counted for the rescue AP)
 - **Deferred flags**: `pendingModeUpdate_`, `pendingConfigSave_`, `pendingReboot_`
 
 ### WifiConfig
 
 - **Type**: Plain struct
-- **Fields**: ssid, password, autoConnect, enableAP, apSSID, apPassword, reconnectInterval, connectionTimeout
+- **Fields**: ssid, password, autoConnect, enableAP, apSSID, apPassword, reconnectInterval, connectionTimeout, rescueAPDelay (ESP32 only, 0 = off)
 - **Timing**: `setConfig()` applies `reconnectInterval` and `connectionTimeout` (0 keeps the current value); `getConfig()` returns the values in force
 - **Note**: Allocates 6+ Strings; avoid constructing in low-heap HTTP handler paths. Use `setSTACredentials()` instead.
 

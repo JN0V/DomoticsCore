@@ -87,6 +87,7 @@ struct WifiConfig {
     String apPassword = "";             // AP password (open if empty)
     uint32_t reconnectInterval = 5000;  // Delay between connection attempts, in ms (0 keeps the current value)
     uint32_t connectionTimeout = 15000; // How long one attempt may take, in ms (0 keeps the current value)
+    uint32_t rescueAPDelay = 0;         // Rescue AP (ESP32 only): open the AP after this long disconnected, in ms; 0 = off
 };
 ```
 
@@ -296,7 +297,23 @@ The reconnection system is entirely non-blocking, complying with Constitution pr
 3. **Timeout**: If no connection after `connectionTimeout` (15 s by default), status is set to `TimeoutError`. The next attempt starts once `reconnectInterval` has elapsed.
 4. **Retry**: When disconnected and `shouldConnect = true`, `reconnectTimer` (5s) triggers a new attempt.
 5. **Heap guard**: `startConnection()` defers if free heap < 2500 bytes (WiFi.begin needs ~1.5-2KB).
-6. **STA fallback**: During AP-to-STA transitions, a 30-second `staFallbackTimer_` monitors the attempt. On timeout, AP is restored and config saved with `autoConnect = false` to prevent boot loops.
+6. **Rescue access point** (ESP32 only, `rescueAPDelay` > 0): see below.
+7. **STA fallback**: During AP-to-STA transitions, a 30-second `staFallbackTimer_` monitors the attempt. On timeout, AP is restored and config saved with `autoConnect = false` to prevent boot loops.
+
+---
+
+## Rescue Access Point
+
+For a device whose network is gone for good (renamed, new password, router replaced): with an SSID configured, `autoConnect` on, `enableAP` off and `rescueAPDelay` above 0, a station disconnected that long without a break, from boot or from the loss, opens the AP set up on the component beside it (`StationAndAP`): `apSSID` (the component's `DomoticsCore-XXXXXX` if empty; System gives the one made from the device name) and `apPassword`. A person nearby joins it from a phone and corrects the settings in the WebUI.
+
+- **Never an open network**: with no `apPassword`, or one under 8 characters, no AP opens and one warning is logged for the outage.
+- **Keeps trying**: the station keeps its attempts. While a phone is on the rescue AP the automatic ones wait, since an attempt can move the radio off the AP's channel; settings saved from the page are tried at once, and the AP stays open meanwhile.
+- **Closes** when the station connects, with the configured settings or new ones; the next outage counts from zero.
+- **Nothing saved**: `enableAP` stays off, `autoConnect` on; a reboot finds the settings as they were. `isRescueAPOpen()` tells whether it is open.
+- **Left alone**: a permanent AP (`enableAP`), and the low-heap STA fallback. Turning `enableAP` on while the rescue AP is open makes it the permanent one.
+- **ESP8266**: not available. Below 10 KB of free heap the component stops its AP to connect, which a rescue AP cannot survive; the delay is ignored and the settings card does not show it.
+
+`setRescueAPDelay(ms)` and `getRescueAPDelay()` set and read the delay alone, without a mode update. System stores it as `wifi_rescue`.
 
 ---
 
@@ -386,6 +403,7 @@ Optional WebUI integration providing browser-based WiFi configuration.
 | `sta_password` | Password | Network password (never echoed back) |
 | `ap_enabled` | Boolean | Enable/disable access point |
 | `ap_ssid` | Text | Access point name |
+| `rescue_delay` | Number | Rescue AP delay in minutes, 0 = off, up to 1440 (ESP32 only) |
 
 The `wifi_scan` card carries two more:
 
@@ -430,6 +448,8 @@ All settings changes go through `handleWebUIRequest()` with `contextId = "wifi_s
 - **wifi_enabled = true**: Validates SSID is not empty, schedules deferred mode update and config save. With no password typed and the SSID unchanged, it calls `setSTAEnabled(true)` and the saved password is kept; otherwise it applies the typed SSID and password (empty: an open network) via `setSTACredentials()`.
 - **wifi_enabled = false**: Disables STA via `setSTAEnabled(false)`; the saved SSID and password are kept.
 - **ap_enabled toggle**: Uses full Get/Override/Set pattern on `WifiConfig`.
+- **rescue_delay**: Minutes, 0 to 1440, set with `setRescueAPDelay()` and saved; anything else is refused with `Invalid delay`.
+- **wifi_enabled = true while the rescue AP is open**: the AP stays open and the station tries the settings at once.
 - **ap_ssid change**: Applied immediately if AP is running (Get/Override/Set pattern); stored as `pendingApSsid` if AP is disabled.
 - **scan_networks**: Triggers `startScanAsync()`; answers `Scan already running` when one is in flight, `Scan did not start` when the SDK refused it. The result is read back from the component by `getWebUIData("wifi_scan")`, which answers `No scan yet` until the first scan.
 

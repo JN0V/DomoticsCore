@@ -96,7 +96,8 @@ inline void registerStorageKeys(Core& core, const SystemConfig& config) {
         KeyDef("wifi_autocon", 'b', "Auto-connect"),
         KeyDef("wifi_ap_en", 'b', "AP mode enabled"),
         KeyDef("wifi_ap_ssid", 's', "AP SSID"),
-        KeyDef("wifi_ap_pass", 's', "AP password")
+        KeyDef("wifi_ap_pass", 's', "AP password"),
+        KeyDef("wifi_rescue", 'i', "Rescue AP delay (ms)")
     });
     
     // WebUI keys
@@ -233,9 +234,20 @@ inline void loadWifiConfig(Core& core, const SystemConfig& config, Components::W
     wifiConfig.enableAP = storage->getBool("wifi_ap_en", wifiConfig.enableAP);
     wifiConfig.apSSID = storage->getString("wifi_ap_ssid", wifiConfig.apSSID);
     wifiConfig.apPassword = storage->getString("wifi_ap_pass", wifiConfig.apPassword);
+    {
+        const int32_t rescue = storage->getInt("wifi_rescue", (int32_t)wifiConfig.rescueAPDelay);
+        wifiConfig.rescueAPDelay = rescue > 0 ? (uint32_t)rescue : 0;
+    }
     
     // A saved empty AP SSID means the default one.
     if (wifiConfig.enableAP && wifiConfig.apSSID.isEmpty()) {
+        wifiConfig.apSSID = defaultApSsid(config.deviceName);
+    }
+    // With the AP off, its name is the rescue AP's: with none stored or set,
+    // the one made from the device name, as a device without credentials gets,
+    // in place of the component's own "DomoticsCore-<MAC>".
+    if (!wifiConfig.enableAP && storage->getString("wifi_ap_ssid", "").isEmpty() &&
+        (wifiConfig.apSSID.isEmpty() || wifiConfig.apSSID == Components::WifiComponent::generatedAPSSID())) {
         wifiConfig.apSSID = defaultApSsid(config.deviceName);
     }
     

@@ -316,7 +316,15 @@ private:
             if (apSSID.isEmpty()) apSSID = SystemHelpers::defaultApSsid(config.deviceName);
             wifi->enableAP(apSSID, config.wifiAPPassword);
             DLOG_I(LOG_SYSTEM, "✓ WiFi AP mode enabled: %s", apSSID.c_str());
+        } else if (!config.wifiSSID.isEmpty() && config.wifiRescueAPDelay > 0) {
+            // The rescue AP's name and password, held with the AP left off.
+            Components::WifiConfig wc = wifi->getConfig();
+            wc.apSSID = config.wifiAPSSID.isEmpty() ? SystemHelpers::defaultApSsid(config.deviceName)
+                                                    : config.wifiAPSSID;
+            wc.apPassword = config.wifiAPPassword;
+            wifi->setConfig(wc);
         }
+        wifi->setRescueAPDelay(config.wifiRescueAPDelay);
         
         core.addComponent(std::move(wifiPtr));
         DLOG_I(LOG_SYSTEM, "✓ WiFi component configured");

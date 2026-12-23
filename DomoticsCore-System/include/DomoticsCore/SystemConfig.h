@@ -64,6 +64,10 @@ struct SystemConfig {
     String wifiPassword = "";
     String wifiAPSSID = "";         // Auto-generated if empty (DeviceName-XXXX)
     String wifiAPPassword = "";     // Empty = open AP
+    // Rescue AP (ESP32 only): with an SSID, open the AP above (wifiAPSSID,
+    // wifiAPPassword of 8+ characters) once the network has been lost this
+    // long, until it is back. In ms; 0 = off. Stored as `wifi_rescue`.
+    uint32_t wifiRescueAPDelay = 0;
 
     // LED (optional)
     bool enableLED = true;

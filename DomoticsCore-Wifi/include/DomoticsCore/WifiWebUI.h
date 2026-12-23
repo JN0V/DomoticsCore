@@ -67,6 +67,8 @@ class WifiWebUI : public CachingWebUIProvider {
 
     // SCAN CARD STATE (the component's summary, which this provider only reads)
     LazyState<String> scanSummaryState;
+
+    static constexpr uint32_t MAX_RESCUE_DELAY_MIN = 1440;  // a day
     
 public:
     explicit WifiWebUI(WifiComponent* c) : wifi(c) {
@@ -117,6 +119,10 @@ protected:
             // AP Mode  
             .withField(WebUIField("ap_enabled", "Enable Access Point", WebUIFieldType::Boolean, "true"))
             .withField(WebUIField("ap_ssid", "AP Name", WebUIFieldType::Text, "DomoticsCore-AP"))
+#if !DOMOTICS_PLATFORM_ESP8266
+            // The rescue AP (ESP32 only): minutes of lost network before the AP opens
+            .withField(WebUIField("rescue_delay", "Rescue AP after (min, 0 = off)", WebUIFieldType::Number, "0"))
+#endif
             .withAPI("/api/wifi")
             .withRealTime(5000)
         );
@@ -254,6 +260,19 @@ public:
                 apSettingsState.reset();
                 
                 return "{\"success\":true}";
+#if !DOMOTICS_PLATFORM_ESP8266
+            } else if (field == "rescue_delay") {
+                // Minutes, up to a day; 0 turns the rescue AP off. Its name and
+                // password are the AP's own.
+                uint32_t minutes = 0;
+                if (!webUIParseUnsigned(value, minutes) || minutes > MAX_RESCUE_DELAY_MIN) {
+                    DLOG_W(LOG_WIFI_WEBUI, "Invalid rescue AP delay '%s'", value.c_str());
+                    return "{\"success\":false,\"error\":\"Invalid delay\"}";
+                }
+                wifi->setRescueAPDelay(minutes * 60000UL);
+                wifi->scheduleConfigSave();
+                return "{\"success\":true}";
+#endif
             } else if (field == "ap_ssid") {
                 // Update AP SSID immediately if AP enabled
                 String newAp = value;
@@ -284,7 +303,7 @@ public:
             JsonDocument doc;
             // Determine mode: STA, AP, or STA+AP
             bool sta = wifi->isSTAConnected();
-            bool ap = wifi->isAPEnabled();
+            bool ap = wifi->isAPEnabled() || wifi->isRescueAPOpen();
             doc["mode"] = sta && ap ? "STA+AP" : (sta ? "STA" : (ap ? "AP" : "Off"));
             doc["ssid_now"] = sta ? wifi->getSSID() : wifi->getAPSSID();
             doc["ip"] = wifi->getLocalIP();
@@ -299,6 +318,9 @@ public:
             // AP fields
             doc["ap_enabled"] = wifi->isAPEnabled() ? "true" : "false";
             doc["ap_ssid"] = wifi->getAPSSID().length() ? wifi->getAPSSID() : (pendingApSsid.length() ? pendingApSsid : String("DomoticsCore-AP"));
+#if !DOMOTICS_PLATFORM_ESP8266
+            doc["rescue_delay"] = (unsigned long)(wifi->getRescueAPDelay() / 60000UL);
+#endif
             String json; serializeJson(doc, json); return json;
         }
         if (contextId == "wifi_scan") {
@@ -311,7 +333,7 @@ public:
         if (contextId == "wifi_status") {
             JsonDocument doc;
             bool sta = wifi->isSTAConnected();
-            bool ap = wifi->isAPEnabled();
+            bool ap = wifi->isAPEnabled() || wifi->isRescueAPOpen();
             // State for badge color
             doc["state"] = (sta || ap) ? "ON" : "OFF";
             // Icon for dynamic switching (uses existing CSS icons)
@@ -340,7 +362,7 @@ public:
         // Use LazyState helper for timing-independent change tracking
         if (contextId == "wifi_status") {
             // Track both STA and AP status changes
-            bool current = wifi->isSTAConnected() || wifi->isAPEnabled();
+            bool current = wifi->isSTAConnected() || wifi->isAPEnabled() || wifi->isRescueAPOpen();
             return wifiStatusState.hasChanged(current);
         }
         else if (contextId == "wifi_component") {
