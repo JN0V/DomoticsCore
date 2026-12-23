@@ -41,6 +41,21 @@ private:
         }
     }
 
+    // Drive the selected LED's output to the page's state: off stays dark
+    // whatever the effect (setLEDEffect would switch it on); on is white at
+    // the page's brightness with its effect. setLED clears the effect, so
+    // the effect is applied after it.
+    void applyOutput() {
+        if (enabled) {
+            led->setLED(selected, LEDColor::White(), brightness);
+            if (effect != LEDEffect::Solid) {
+                led->setLEDEffect(selected, effect, 1000);
+            }
+        } else {
+            led->setLED(selected, LEDColor::Off(), 0);
+        }
+    }
+
     std::vector<String> liveNames() const {
         std::vector<String> names = led->getLEDNames();
         if (names.empty()) {
@@ -186,16 +201,7 @@ public:
             // Ensure selected index is valid before using
             selected = clampIndex(selected);
             led->enableLED(selected, enabled);
-            if (enabled) {
-                // Apply brightness/color immediately when enabling
-                led->setLED(selected, LEDColor::White(), brightness);
-                if (effect != LEDEffect::Solid) {
-                    led->setLEDEffect(selected, effect, 1000);
-                }
-            } else {
-                // Turn off output when disabling
-                led->setLED(selected, LEDColor::Off(), 0);
-            }
+            applyOutput();
             return "{\"success\":true}";
         }
         if (field == "brightness") {
@@ -208,9 +214,8 @@ public:
             brightness = (uint8_t)b;
             // Ensure selected index is valid before using
             selected = clampIndex(selected);
-            // Keep current color intent: ON -> white at brightness, OFF -> off
-            if (enabled) led->setLED(selected, LEDColor::White(), brightness);
-            else         led->setLED(selected, LEDColor::Off(), 0);
+            // The effect the page shows keeps running at the new brightness.
+            applyOutput();
             return "{\"success\":true}";
         }
         if (field == "effect") {
@@ -219,13 +224,9 @@ public:
             effect = parsed;
             // Ensure selected index is valid before using
             selected = clampIndex(selected);
-            // Apply with default speed
-            if (effect == LEDEffect::Solid) {
-                if (enabled) led->setLED(selected, LEDColor::White(), brightness);
-                else         led->setLED(selected, LEDColor::Off(), 0);
-            } else {
-                led->setLEDEffect(selected, effect, 1000);
-            }
+            // A LED switched off stays dark: the effect is kept and starts
+            // when the LED is switched on.
+            applyOutput();
             return "{\"success\":true}";
         }
         return "{\"success\":false,\"error\":\"Unknown field\"}";
