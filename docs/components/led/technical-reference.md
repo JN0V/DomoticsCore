@@ -359,7 +359,7 @@ Returns a JSON object with the current values for the requested context. Used by
 
 Processes POST requests from the dashboard. Expects `field` and `value` in `params`. Updates internal mirrored state and delegates to `LEDComponent` methods. Returns `{"success":true}`, or `{"success":false,"error":"<reason>"}` naming what it refused: an effect name outside the six, an LED name that matches none, a brightness that is not digits, an `enabled_toggle` value other than `true`/`1`/`on` or `false`/`0`/`off`, an unknown field.
 
-Each accepted change of `enabled_toggle`, `brightness` or `effect` drives the selected LED to the whole mirrored state (`applyOutput()`), so the page and the LED agree: a LED switched off stays dark when an effect or a brightness is chosen, and the chosen effect starts when it is switched on; on a LED that is on, a new brightness keeps the running effect.
+Each accepted change of `enabled_toggle`, `brightness` or `effect` drives the selected LED to the whole mirrored state (`applyOutput()`), so the page and the LED agree: a LED switched off stays dark when an effect or a brightness is chosen, and the chosen effect starts when it is switched on; on a LED that is on, a new brightness keeps the running effect. At brightness `0` the LED is dark whatever the effect: the page keeps its effect but does not start it on the LED (where `setLEDEffect()` would lift a brightness of 0 to `maxBrightness`), so the LED runs Solid at 0, and the effect starts again once the brightness is raised.
 
 ### Internal State
 
