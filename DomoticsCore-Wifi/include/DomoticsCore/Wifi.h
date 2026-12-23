@@ -962,16 +962,23 @@ private:
     }
     
     // Additional utility methods
+    // Switches on the core's named constants, not on numbers: the cores do not
+    // share one numbering. ESP32 has WL_DISCONNECTED = 6; ESP8266 core 3.x has
+    // WL_WRONG_PASSWORD = 6 and WL_DISCONNECTED = 7. The native stub
+    // (Wifi_Stub.h) mirrors the ESP32 numbering.
     String getConnectionStatusString() const {
         uint8_t status = HAL::WiFiHAL::getRawStatus();
         switch (status) {
-            case 0: return "Idle";            // WL_IDLE_STATUS
-            case 1: return "SSID not available"; // WL_NO_SSID_AVAIL
-            case 2: return "Scan completed";   // WL_SCAN_COMPLETED
-            case 3: return "Connected";        // WL_CONNECTED
-            case 4: return "Connection failed"; // WL_CONNECT_FAILED
-            case 5: return "Connection lost";  // WL_CONNECTION_LOST
-            case 6: return "Disconnected";     // WL_DISCONNECTED
+            case WL_IDLE_STATUS:     return "Idle";
+            case WL_NO_SSID_AVAIL:   return "SSID not available";
+            case WL_SCAN_COMPLETED:  return "Scan completed";
+            case WL_CONNECTED:       return "Connected";
+            case WL_CONNECT_FAILED:  return "Connection failed";
+            case WL_CONNECTION_LOST: return "Connection lost";
+#if DOMOTICS_PLATFORM_ESP8266
+            case WL_WRONG_PASSWORD:  return "Wrong password";
+#endif
+            case WL_DISCONNECTED:    return "Disconnected";
             default: return "Unknown (" + String(status) + ")";
         }
     }
