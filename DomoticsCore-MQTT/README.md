@@ -51,38 +51,43 @@ Or use library.json in your project.
 using namespace DomoticsCore;
 using namespace DomoticsCore::Components;
 
-// Configure MQTT
-MQTTConfig mqttConfig;
-mqttConfig.broker = "mqtt.example.com";
-mqttConfig.port = 1883;
-mqttConfig.username = "user";
-mqttConfig.password = "pass";
-mqttConfig.clientId = "esp32-device-01";
+Core core;
 
-// Create component
-auto mqtt = std::make_unique<MQTTComponent>(mqttConfig);
-auto* mqttPtr = mqtt.get();
-core.addComponent(std::move(mqtt));
+void setup() {
+    // Configure MQTT
+    MQTTConfig mqttConfig;
+    mqttConfig.broker = "mqtt.example.com";
+    mqttConfig.port = 1883;
+    mqttConfig.username = "user";
+    mqttConfig.password = "pass";
+    mqttConfig.clientId = "esp32-device-01";
 
-// Register callbacks
-mqttPtr->onConnect([]() {
-    auto* mqtt = core.getComponent<MQTTComponent>("MQTT");
-    mqtt->publish("home/status", "online", 1, true);
-    mqtt->subscribe("home/commands/#", 1);
-});
+    // Create component
+    core.addComponent(std::make_unique<MQTTComponent>(mqttConfig));
 
-mqttPtr->onMessage("home/commands/led", [](const String& topic, const String& payload) {
-    if (payload == "on") {
-        // Turn LED on
-    }
-});
+    // React to MQTT events (register them before core.begin())
+    core.on<bool>(MQTTEvents::EVENT_CONNECTED, [](const bool&) {
+        auto* mqtt = core.getComponent<MQTTComponent>("MQTT");
+        mqtt->publish("home/status", "online", 1, true);
+        mqtt->subscribe("home/commands/#", 1);
+    });
 
-// Initialize
-core.begin();
+    core.on<MQTTMessageEvent>(MQTTEvents::EVENT_MESSAGE, [](const MQTTMessageEvent& ev) {
+        if (String(ev.topic) == "home/commands/led" && String(ev.payload) == "on") {
+            // Turn LED on
+        }
+    });
 
-// In loop()
-core.loop();
+    // Initialize
+    core.begin();
+}
+
+void loop() {
+    core.loop();
+}
 ```
+
+The MQTT component has no `onConnect`, `onDisconnect` or `onMessage` callbacks: it publishes its events on the EventBus (`MQTTEvents::EVENT_CONNECTED`, `EVENT_DISCONNECTED`, `EVENT_MESSAGE`), and a sketch listens to them with `core.on<T>()`. A message event carries every topic the client is subscribed to; filter it on `ev.topic` (`MQTTComponent::topicMatches()` handles wildcards).
 
 ### With WebUI
 
@@ -211,17 +216,26 @@ void unsubscribeAll();
 std::vector<String> getActiveSubscriptions() const;
 ```
 
-### Callbacks
+### Events
+
+The component has no callback methods; it publishes these events on the EventBus (`#include <DomoticsCore/MQTTEvents.h>`, included by `MQTT.h`):
 
 ```cpp
-// Message callback
-using MessageCallback = std::function<void(const String& topic, const String& payload)>;
-bool onMessage(const String& topicFilter, MessageCallback callback);
+namespace DomoticsCore::MQTTEvents {
+    EVENT_CONNECTED     // "mqtt/connected"    payload: bool (sticky)
+    EVENT_DISCONNECTED  // "mqtt/disconnected" payload: bool (sticky)
+    EVENT_MESSAGE       // "mqtt/message"      payload: MQTTMessageEvent
+}
 
-// Connection callbacks
-using ConnectionCallback = std::function<void()>;
-bool onConnect(ConnectionCallback callback);
-bool onDisconnect(ConnectionCallback callback);
+struct MQTTMessageEvent {
+    char topic[MQTT_EVENT_TOPIC_SIZE];      // Message topic
+    char payload[MQTT_EVENT_PAYLOAD_SIZE];  // Message payload
+};
+
+// Listen from a sketch (a component uses its own on<T>())
+core.on<bool>(MQTTEvents::EVENT_CONNECTED, [](const bool&) { /* ... */ });
+core.on<bool>(MQTTEvents::EVENT_DISCONNECTED, [](const bool&) { /* ... */ });
+core.on<MQTTMessageEvent>(MQTTEvents::EVENT_MESSAGE, [](const MQTTMessageEvent& ev) { /* ... */ });
 ```
 
 ### Statistics
@@ -279,13 +293,16 @@ mqtt->subscribe("home/sensors/+/temperature", 1);
 mqtt->subscribe("home/commands/#", 1);
 
 // Handle messages
-mqtt->onMessage("home/sensors/+/temperature", [](const String& topic, const String& payload) {
+core.on<MQTTMessageEvent>(MQTTEvents::EVENT_MESSAGE, [](const MQTTMessageEvent& ev) {
+    String topic(ev.topic);
+    if (!MQTTComponent::topicMatches("home/sensors/+/temperature", topic)) return;
+
     // Extracts device ID from topic
     int startIdx = topic.indexOf("sensors/") + 8;
     int endIdx = topic.indexOf("/temperature");
     String deviceId = topic.substring(startIdx, endIdx);
     
-    float temp = payload.toFloat();
+    float temp = String(ev.payload).toFloat();
     Serial.printf("Device %s: %.1f°C\n", deviceId.c_str(), temp);
 });
 ```
@@ -295,23 +312,25 @@ mqtt->onMessage("home/sensors/+/temperature", [](const String& topic, const Stri
 ```cpp
 mqtt->subscribe("device/commands/#", 1);
 
-mqtt->onMessage("device/commands/led", [](const String& topic, const String& payload) {
-    if (payload == "on") {
-        digitalWrite(LED_PIN, HIGH);
-    } else if (payload == "off") {
-        digitalWrite(LED_PIN, LOW);
+core.on<MQTTMessageEvent>(MQTTEvents::EVENT_MESSAGE, [](const MQTTMessageEvent& ev) {
+    String topic(ev.topic);
+    String payload(ev.payload);
+    if (topic == "device/commands/led") {
+        if (payload == "on") {
+            digitalWrite(LED_PIN, HIGH);
+        } else if (payload == "off") {
+            digitalWrite(LED_PIN, LOW);
+        }
+    } else if (topic == "device/commands/restart") {
+        ESP.restart();
     }
-});
-
-mqtt->onMessage("device/commands/restart", [](const String& topic, const String& payload) {
-    ESP.restart();
 });
 ```
 
 ### Connection Lifecycle
 
 ```cpp
-mqtt->onConnect([]() {
+core.on<bool>(MQTTEvents::EVENT_CONNECTED, [](const bool&) {
     Serial.println("MQTT Connected!");
     
     auto* mqtt = core.getComponent<MQTTComponent>("MQTT");
@@ -323,7 +342,7 @@ mqtt->onConnect([]() {
     mqtt->subscribe("device/commands/#", 1);
 });
 
-mqtt->onDisconnect([]() {
+core.on<bool>(MQTTEvents::EVENT_DISCONNECTED, [](const bool&) {
     Serial.println("MQTT Disconnected!");
     // Handle disconnection (e.g., stop relying on MQTT)
 });
@@ -410,10 +429,10 @@ for (const auto& topic : subs) {
 }
 ```
 
-**Check callback registration:**
+**Check the message listener:**
 ```cpp
-mqtt->onMessage("test/topic", [](const String& topic, const String& payload) {
-    Serial.printf("Received: %s = %s\n", topic.c_str(), payload.c_str());
+core.on<MQTTMessageEvent>(MQTTEvents::EVENT_MESSAGE, [](const MQTTMessageEvent& ev) {
+    Serial.printf("Received: %s = %s\n", ev.topic, ev.payload);
 });
 ```
 

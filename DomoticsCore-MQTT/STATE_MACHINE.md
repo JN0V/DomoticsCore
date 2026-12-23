@@ -322,8 +322,8 @@ Time    Component           Network              Broker
                             (with LWT, auth)    
 100ms                                   ←────── CONNACK(Success)
         Connected                       
-        onConnect() ↓
-        - Publish "online"
+        emit EVENT_CONNECTED ("mqtt/connected") ↓
+        - Listeners publish "online"
         - Re-subscribe
         processQueue() ↓
         - Send queued msgs
@@ -368,10 +368,10 @@ Time    Component           Network              Broker
 ### 2. Error Handling
 - ✅ Monitor `getLastError()` for debugging
 - ✅ Check `isConnected()` before critical operations
-- ✅ Handle disconnection in `onDisconnect()` callback
+- ✅ Handle disconnection in a `MQTTEvents::EVENT_DISCONNECTED` listener
 
 ### 3. Subscriptions
-- ✅ Subscribe in `onConnect()` callback
+- ✅ Subscribe in a `MQTTEvents::EVENT_CONNECTED` listener
 - ✅ Use wildcards wisely (`+` for single level, `#` for multi-level)
 - ✅ Validate topics before subscribing
 

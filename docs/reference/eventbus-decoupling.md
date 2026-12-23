@@ -7,9 +7,12 @@ verified: agent:documentalist
 
 Part of the [EventBus Architecture](eventbus-architecture.md) reference.
 
-## Before (Direct Callbacks)
+## Before (Direct Callbacks, removed)
+
+These callbacks were removed from the MQTT component in favour of its events: the block below no longer compiles and is kept only to show what the events replace.
 
 ```cpp
+// ❌ REMOVED API - MQTTComponent no longer has onConnect / onMessage
 // ❌ Tight coupling - components directly reference each other
 class HomeAssistant {
     void begin() {
