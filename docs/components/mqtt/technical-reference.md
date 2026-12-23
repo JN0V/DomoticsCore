@@ -1,7 +1,7 @@
 <!-- workline
 sources: [DomoticsCore-MQTT/include/DomoticsCore/MQTT.h, DomoticsCore-MQTT/include/DomoticsCore/MQTTEvents.h, DomoticsCore-MQTT/include/DomoticsCore/MQTTWebUI.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_ESP32.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_ESP8266.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_HAL.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_Stub.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_impl.h]
 checked: e927998
-judged: aea913d
+judged: 1fb33aa
 verified: agent:documentalist
 -->
 # DomoticsCore-MQTT -- Technical Reference
@@ -421,7 +421,7 @@ public:
     void setConfigSaveCallback(std::function<void(const MQTTConfig&)> callback);
 
     String getWebUIName() const override;   // Returns "MQTT" (from metadata.name)
-    String getWebUIVersion() const override; // Returns metadata.version (currently "1.9.0")
+    String getWebUIVersion() const override; // Returns metadata.version (currently "1.11.2")
 
     String getWebUIData(const String& contextId) override;
     bool hasDataChanged(const String& contextId) override;
@@ -582,6 +582,7 @@ struct MQTTStatistics {
     uint32_t publishErrors = 0;     // Failed publish attempts
     uint32_t receiveCount = 0;      // Total messages received
     uint32_t subscriptionCount = 0; // Current active subscription count
+    uint32_t lossCount = 0;         // Links lost without a disconnect() call
     uint32_t uptime = 0;            // Seconds since last connection
     uint32_t lastLatency = 0;       // Last measured latency in ms
 };
