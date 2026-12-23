@@ -23,7 +23,7 @@ roles:
       # The weekly sample (workline ADR-0015): the gardening vouches with
       # Sonnet, so Opus reads. Nothing vouched for before the merge of #119,
       # the first engine on main that earns `checked` (v0.2.1), is sampled.
-      sample: {judge: "claude:opus", after: ab2876ae9f5c20fa1128aae15e16f36c1bc3d118}
+      sample: {judge: "claude:claude-opus-5-5", after: ab2876ae9f5c20fa1128aae15e16f36c1bc3d118}
   product-owner:
     settings:
       # A draft or a question waits the default 24 h. The line runs on a
@@ -62,8 +62,28 @@ roles:
       # suites only; the pull request's CI runs every suite and every
       # board build.
       proof-command: tools/workline-tests.sh {report} {packages}
+  reviewer:
+    settings:
+      # One reader reviews a change (workline v0.104.0): each hold it makes
+      # blocks the merge, as correctness, intent and tests did before; the
+      # owner was finding them after the line had them and let them pass.
+      # A spec's lenses still warn. The board checks (heap, String, flash,
+      # stack, ESP8266 against ESP32, blocking calls in loop()) are in
+      # AGENTS.md, which the reader reads in the repository.
+      ai-findings: {verifier: block}
+      # Lines of code a spec's lenses and a judge are given (600 shipped):
+      # this project's headers run long.
+      code-lines-max: 3000
+      # Tokens a run may spend, all calls (300k shipped). A cap, not a spend.
+      ai-max-tokens: 600000
 
 routing:
+  # What the loop starts, once WORKLINE_LOOP_DISPATCH is true: the reconcile
+  # an hour after the last one, as the heartbeat did, and the merge. The
+  # docs and the sample keep their crons: GitHub starts those hours late, so
+  # timed here too they would run twice. The backlog keeps its nightly run
+  # alone: an Urgent issue, or a Ready column run low, waits for it.
+  timed: {reconcile: {gap: 60}, backlog: off, docs: off, sample: off}
   # Before a push, the committer checks the commits leaving the machine; the
   # documentalist only counts the docs they made suspect. On a pull
   # request, the committer and the documentalist, the tester's guard on its
@@ -79,6 +99,8 @@ routing:
   # Steps the reconciler starts per run: the owner raised it with wip, 3 shipped.
   reconcile-max: 10
 
-# Cautious: the forge merges only what the owner accepted with the
-# label workline:accepted; nothing merges alone.
-merge: {autonomy: cautious}
+# Normal: workline's own routine pull requests merge with no label too,
+# such as the developer's fix of a reproduced bug once the reviewer read
+# its head; features and tasks still wait for the owner's
+# workline:accepted. A revert sends their kind back to the owner's yes.
+merge: {autonomy: normal}

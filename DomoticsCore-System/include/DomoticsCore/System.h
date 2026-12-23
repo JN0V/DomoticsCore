@@ -22,6 +22,8 @@
 #include <DomoticsCore/Events.h>
 #include <DomoticsCore/Platform_HAL.h>     // For HAL::getChipId()
 #include <stdarg.h>                         // appendDiag (OBS-4)
+#include <memory>                           // getBootDiagnostics' buffer (#302)
+#include <new>                              // std::nothrow
 // Platform_HAL.h provides: getFreeHeap(), getChipModel(), getChipId()
 
 // System submodules
@@ -636,16 +638,22 @@ private:
 #endif
     }
     
+    // The text is built on the heap: the console runs this from loop(), on the
+    // ESP8266's 4 KB cont stack, where a 1 KB local buffer took a quarter of it
+    // (#302). The returned String needs that much heap anyway.
     String getBootDiagnostics() {
-        char buf[1024];
+        constexpr size_t BOOT_DIAG_LEN = 1024;
+        std::unique_ptr<char[]> text(new (std::nothrow) char[BOOT_DIAG_LEN]);
+        if (!text) return String("Boot Diagnostics: out of memory\n");
+        char* buf = text.get();
         FlightRecorder& rec = FlightRecorder::instance();
-        size_t pos = rec.format(buf, sizeof(buf));
+        size_t pos = rec.format(buf, BOOT_DIAG_LEN);
         if (rec.hasPromotedRecord()) {
             // The marker is an index into this build's initialization order; say whose.
             const uint16_t ph = rec.promoted().phase();
             const char* who = core.componentNameAtInitIndex(ph & 0xFF);
             if (ph == FlightRecorder::PHASE_EVENT_DISPATCH) who = "event dispatch";
-            appendDiag(buf, sizeof(buf), pos, "  phase %u = %s%s\n", (unsigned)ph,
+            appendDiag(buf, BOOT_DIAG_LEN, pos, "  phase %u = %s%s\n", (unsigned)ph,
                        who ? who : (ph == FlightRecorder::PHASE_IDLE ? "idle" : "?"),
                        (ph & FlightRecorder::PHASE_INIT) ? " (during begin())" : "");
         }
@@ -653,28 +661,28 @@ private:
         uint32_t fails = 0, lastFailSize = 0;
         rec.failedAllocSnapshot(fails, lastFailSize);
         if (fails > 0) {
-            appendDiag(buf, sizeof(buf), pos, "  this boot: failed allocs %lu, last %lu B\n",
+            appendDiag(buf, BOOT_DIAG_LEN, pos, "  this boot: failed allocs %lu, last %lu B\n",
                        (unsigned long)fails, (unsigned long)lastFailSize);
         }
 #if __has_include(<DomoticsCore/SystemInfo.h>)
         auto* sysInfo = core.getComponent<Components::SystemInfoComponent>("System Info");
         if (!sysInfo) {
-            appendDiag(buf, sizeof(buf), pos, "Boot Diagnostics: SystemInfo not available\n");
+            appendDiag(buf, BOOT_DIAG_LEN, pos, "Boot Diagnostics: SystemInfo not available\n");
         } else {
-            pos += sysInfo->formatBootDiagnostics(buf + pos, sizeof(buf) - pos);
-            if (pos >= sizeof(buf)) pos = sizeof(buf) - 1;
+            pos += sysInfo->formatBootDiagnostics(buf + pos, BOOT_DIAG_LEN - pos);
+            if (pos >= BOOT_DIAG_LEN) pos = BOOT_DIAG_LEN - 1;
         }
 #else
-        appendDiag(buf, sizeof(buf), pos, "Boot Diagnostics: SystemInfo not compiled in\n");
+        appendDiag(buf, BOOT_DIAG_LEN, pos, "Boot Diagnostics: SystemInfo not compiled in\n");
 #endif
 #if __has_include(<DomoticsCore/Storage.h>) && __has_include(<DomoticsCore/SystemInfo.h>)
         auto* storage = core.getComponent<Components::StorageComponent>("Storage");
         if (storage) {
-            pos += SystemHelpers::formatPersistedBootDiagnostics(*storage, buf + pos, sizeof(buf) - pos);
-            if (pos >= sizeof(buf)) pos = sizeof(buf) - 1;
+            pos += SystemHelpers::formatPersistedBootDiagnostics(*storage, buf + pos, BOOT_DIAG_LEN - pos);
+            if (pos >= BOOT_DIAG_LEN) pos = BOOT_DIAG_LEN - 1;
         }
 #endif
-        if (pos >= sizeof(buf) - 1) memcpy(buf + sizeof(buf) - 5, "...\n", 5);   // cut, and say so
+        if (pos >= BOOT_DIAG_LEN - 1) memcpy(buf + BOOT_DIAG_LEN - 5, "...\n", 5);   // cut, and say so
         return String(buf);
     }
 

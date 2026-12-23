@@ -1,6 +1,7 @@
 <!-- workline
 sources: [DomoticsCore-System/include/DomoticsCore/System.h, DomoticsCore-System/include/DomoticsCore/SystemConfig.h, docs/components/system/technical-reference.md]
 checked: 358931b
+judged-in-parts: bf6334b
 -->
 # DomoticsCore-System
 

@@ -1,7 +1,7 @@
 <!-- workline
 sources: [DomoticsCore-Core/library.json, DomoticsCore-HomeAssistant/library.json, DomoticsCore-LED/library.json, DomoticsCore-MQTT/library.json, DomoticsCore-NTP/library.json, DomoticsCore-OTA/library.json, DomoticsCore-RemoteConsole/library.json, DomoticsCore-Storage/library.json, DomoticsCore-System/library.json, DomoticsCore-SystemInfo/library.json, DomoticsCore-WebUI/library.json, DomoticsCore-Wifi/library.json, DomoticsCore-Core/include/DomoticsCore/IComponent.h, DomoticsCore-Core/include/DomoticsCore/StringParse.h, DomoticsCore-Core/include/DomoticsCore/Testing/HeapTracker_ESP32.h]
 checked: 4cdb3e6
-judged: f38e381
+judged: a8c00c0
 verified: agent:documentalist
 -->
 # DomoticsCore-Core -- Project Context (AI Agent Reference)
@@ -29,7 +29,7 @@ This document provides the context an AI coding agent needs to understand, navig
 | Field | Value |
 |-------|-------|
 | **Name** | DomoticsCore-Core |
-| **Version** | 1.14.0 (see `library.json`) |
+| **Version** | 1.14.1 (see `library.json`) |
 | **Role** | Foundation library -- runtime engine, component model, EventBus, logging, timers, memory management |
 | **Namespace** | `DomoticsCore` (top-level), `DomoticsCore::Components`, `DomoticsCore::Utils`, `DomoticsCore::Testing` |
 | **License** | MIT |

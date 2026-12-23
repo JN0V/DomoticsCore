@@ -30,31 +30,52 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 > 2.1.0 does. If you need the guarantee that a minor release never breaks you,
 > pin an exact version.
 
-## [Unreleased]
+## [2.14.1](https://github.com/JN0V/DomoticsCore/compare/v2.14.0...v2.14.1) (2026-12-23)
 
-### Breaking changes
 
-> **Protected members of `IComponent` were renamed.** The names began with a
-> double underscore, which C++ reserves for the implementation. The break is at
-> compile time.
->
-> | Old name | New name |
-> |---|---|
-> | `__dc_eventBus` | `dc_eventBus` |
-> | `__dc_core` | `dc_core` |
-> | `__dc_registry` | `dc_registry` |
-> | `__dc_setEventBus` | `dc_setEventBus` |
-> | `__dc_setCore` | `dc_setCore` |
-> | `__dc_setRegistry` | `dc_setRegistry` |
->
-> Migration: in your subclasses and callers, replace each `__dc_` prefix with `dc_`.
+### Bug Fixes
 
-> **Removes public API.** `SystemInfoComponent::SystemMetrics::cpuLoad` and the
-> `cpu_load` WebUI field and chart are gone. The figure was derived from free-heap
-> changes, not CPU use, so a flat or churning value misled. Neither ESP32 nor
-> ESP8266 offers an idle-time measure through the HAL, so none replaces it.
-> Delete reads of `cpuLoad`; the "System Metrics" dashboard now shows memory only
-> (and is absent with `enableMemoryInfo` off).
+* **core:** the 2.5.0 note's "13 entities" was never derived and no longer holds: the EventBus caps its queue by bytes (QueueCost::kBudgetBytes, 32 MQTT publish events: 26 272 B on ESP32, 26 656 B on ESP8266), not by entities, and a connect queues a few events, not one per entity ([5a2ea81](https://github.com/JN0V/DomoticsCore/commit/5a2ea815117522243c014c8fb2570cf624d37e76))
+* **domoticscore-core:** drain the shutdown-start poll ([#322](https://github.com/JN0V/DomoticsCore/issues/322)) ([db4217d](https://github.com/JN0V/DomoticsCore/commit/db4217de2c6dde204e8174b328091d59a6ebcc68))
+* **domoticscore-webui:** webUI: QuickControls is a location the ([#278](https://github.com/JN0V/DomoticsCore/issues/278)) ([0db2e21](https://github.com/JN0V/DomoticsCore/commit/0db2e21efb7a97138794a22062cc729b5c695f00))
+* **domoticscore:** define the webui update buffer once ([#329](https://github.com/JN0V/DomoticsCore/issues/329)) ([086aee9](https://github.com/JN0V/DomoticsCore/commit/086aee9d17604b75520b298b506edce644c7a70f))
+* generated WebUIAssets.h is a gitignored input the host ([#314](https://github.com/JN0V/DomoticsCore/issues/314)) ([e7a57b6](https://github.com/JN0V/DomoticsCore/commit/e7a57b61eb1537f264a15f9a64c2364a869fdccc))
+* shrink four ESP8266 stack frames under 1024 B ([#333](https://github.com/JN0V/DomoticsCore/issues/333)) ([39e8ae3](https://github.com/JN0V/DomoticsCore/commit/39e8ae3b3415bebc7d4ed3c19dfe59d1f89acd16))
+* **tools:** count code lines only in the file size check ([#323](https://github.com/JN0V/DomoticsCore/issues/323)) ([4ac3fca](https://github.com/JN0V/DomoticsCore/commit/4ac3fcac846ca9bb0b2b736014e562e6b79ec60b))
+
+## [2.14.0](https://github.com/JN0V/DomoticsCore/compare/v2.13.0...v2.14.0) (2026-11-25)
+
+
+### Features
+
+* **domoticscore-core:** the queue's high-water mark reaches no ([#254](https://github.com/JN0V/DomoticsCore/issues/254)) ([b4505c8](https://github.com/JN0V/DomoticsCore/commit/b4505c8db9b6515015b5c8f9e1c18427f7b9a1b2))
+
+
+### Bug Fixes
+
+* **core:** an event bus id is never 0 nor one still in use ([#225](https://github.com/JN0V/DomoticsCore/issues/225)) ([00c3b74](https://github.com/JN0V/DomoticsCore/commit/00c3b74f1ec6496d2cba6d5ff9616e91e7d1bba9))
+* **domoticscore-led:** LED library.json uses ^1.3.0 constraint ([#285](https://github.com/JN0V/DomoticsCore/issues/285)) ([5d38b3a](https://github.com/JN0V/DomoticsCore/commit/5d38b3a3f927687164eb4aad59756b707f9be82d))
+* **domoticscore:** core: what the EventBus byte budget does not ([#257](https://github.com/JN0V/DomoticsCore/issues/257)) ([90a4949](https://github.com/JN0V/DomoticsCore/commit/90a4949cabc1df680cbbcaa23795d547fef935b8))
+* **domoticscore:** HA: three costs on the command path left by ([#251](https://github.com/JN0V/DomoticsCore/issues/251)) ([9899138](https://github.com/JN0V/DomoticsCore/commit/989913887667cee16314dd26c407a4ec8f77f2e1))
+* **domoticscore:** MQTT: what a dropped link still gets wrong ([#262](https://github.com/JN0V/DomoticsCore/issues/262)) ([cfc5f6e](https://github.com/JN0V/DomoticsCore/commit/cfc5f6e7bfbdea00ebfdfb1ed5ea4a1ce5920667))
+* **domoticscore:** remoteConsole nextClientId wraps after 4B ([#241](https://github.com/JN0V/DomoticsCore/issues/241)) ([de3ac38](https://github.com/JN0V/DomoticsCore/commit/de3ac3864ff15b87a598b9401a97a1ca5175f3c8))
+* HA headers rely on transitive Logger.h include ([#245](https://github.com/JN0V/DomoticsCore/issues/245)) ([3059c7e](https://github.com/JN0V/DomoticsCore/commit/3059c7ef0eb25170000087fdc444491d6cb8e38f))
+* **ha:** drop MQTT subscriptions on shutdown, republish on re-enable ([#228](https://github.com/JN0V/DomoticsCore/issues/228)) ([8b428be](https://github.com/JN0V/DomoticsCore/commit/8b428be9be51c616c295e7b56f59ea6544004608))
+* hardcoded fallback versions in getWebUIVersion drift ([#276](https://github.com/JN0V/DomoticsCore/issues/276)) ([e945632](https://github.com/JN0V/DomoticsCore/commit/e94563214ad29a702ba3e5846751f0eacb15b483))
+* **ha:** shutdown publishes nothing while MQTT is down ([#221](https://github.com/JN0V/DomoticsCore/issues/221)) ([5dd26e9](https://github.com/JN0V/DomoticsCore/commit/5dd26e9431ced9133e885f1ed5458ae534a0c168))
+* homeAssistant: what shutdown publishes never leaves the ([#260](https://github.com/JN0V/DomoticsCore/issues/260)) ([1070a71](https://github.com/JN0V/DomoticsCore/commit/1070a71438859182886bcd2538136a9c9245460a))
+* **led:** keep a disabled LED dark on the next update tick ([#227](https://github.com/JN0V/DomoticsCore/issues/227)) ([b035b6a](https://github.com/JN0V/DomoticsCore/commit/b035b6a0b7564d5fbda066a1b288e3c0075c5b5a))
+* **led:** read 1 and on as true, refuse unknown booleans ([#223](https://github.com/JN0V/DomoticsCore/issues/223)) ([5b10132](https://github.com/JN0V/DomoticsCore/commit/5b101320271930c1790aabe8c22270cfeec44331))
+* **led:** the LED dropdown follows LEDs added or renamed ([#222](https://github.com/JN0V/DomoticsCore/issues/222)) ([160c57b](https://github.com/JN0V/DomoticsCore/commit/160c57b57507314c65f57f1b6c7d75eda559fa10))
+* **mqtt:** cap event payloads at 640 bytes; Home Assistant documents of 640 to 699 bytes are now refused and inbound messages are cut at 639 bytes ([f894e52](https://github.com/JN0V/DomoticsCore/commit/f894e52fa76b8a4f243f3d696d3bc80ad33d9479))
+* **ota:** a chunk past the cap answers Firmware too large ([#224](https://github.com/JN0V/DomoticsCore/issues/224)) ([a775744](https://github.com/JN0V/DomoticsCore/commit/a7757441ec0b177b31f86e1611e6bc295cd64e1d))
+* **storage:** changes public API: StorageComponent copy and move assignment are deleted (copy and move construction still work), so a copied or moved component keeps a correct metadata.name; construct a new instance instead of assigning ([d5c4eb7](https://github.com/JN0V/DomoticsCore/commit/d5c4eb747bac75c152e252a5a2345b093863bcf8))
+* **storage:** never cache a default as a stored value ([#226](https://github.com/JN0V/DomoticsCore/issues/226)) ([1ee8cb2](https://github.com/JN0V/DomoticsCore/commit/1ee8cb20a285640f7cc9a08167a37f3c885135bf))
+* **systeminfo:** removes public API: SystemMetrics::cpuLoad and the cpu_load WebUI field and chart are gone, as they measured heap churn, not CPU use, and no HAL idle-time measure replaces them; delete reads of cpuLoad, the System Metrics dashboard shows memory only ([9ed2d12](https://github.com/JN0V/DomoticsCore/commit/9ed2d12d42a5537de141d09a980303817a478336))
+* **test_heap_esp8266:** ESP8266 heap measurements: getDelta on ([#253](https://github.com/JN0V/DomoticsCore/issues/253)) ([bdde459](https://github.com/JN0V/DomoticsCore/commit/bdde45983ac8c4587eb7a57595bccc2a11011ea2))
+* **webui:** close WebSocket connections on the shared access-point event topic, no longer a string copied from Wifi ([55eb812](https://github.com/JN0V/DomoticsCore/commit/55eb8125467c8755ed330ba67cd23f2c93eeac8c))
+* **webui:** flash-string helpers come from WebResponse_HAL.h, so WebUI.h builds on the host without a pgmspace.h mock ([c499038](https://github.com/JN0V/DomoticsCore/commit/c4990381fa4930d2a8201996021241ef7d16e151))
+* **webui:** stream a context schema with the one serializer the schema uses, answering 500 instead of a truncated 200 when it stalls ([661b01a](https://github.com/JN0V/DomoticsCore/commit/661b01aad061d1d623f5598b14706efeea747cdc))
 
 ## [2.13.0] - 2026-10-03
 

@@ -1,7 +1,7 @@
 <!-- workline
 sources: [DomoticsCore-MQTT/include/DomoticsCore/MQTT.h, DomoticsCore-MQTT/include/DomoticsCore/MQTTEvents.h, DomoticsCore-MQTT/include/DomoticsCore/MQTTWebUI.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_ESP32.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_ESP8266.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_HAL.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_Stub.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_impl.h]
 checked: e927998
-judged: 6a979a6
+judged: aea913d
 verified: agent:documentalist
 -->
 # DomoticsCore-MQTT -- Technical Reference
@@ -464,7 +464,7 @@ if (webui && mqtt) {
 - **POST handling**: Updates config field-by-field; calls `setConfig()`, optionally invokes `onConfigSaved` callback. Toggling `enabled` triggers `connect()` or `disconnect()`.
 - **Persistence**: the save callback receives the configuration the component applied (`getConfig()` after `setConfig()`), so a generated client id or a will topic that followed a new id is what gets stored.
 - **TLS**: `use_tls` switches the transport. The CA comes with the firmware (`MQTTConfig::caCert`), so turning TLS on without one answers `TLS needs a CA certificate in the firmware` and stores nothing; turning it off is always accepted.
-- **Refusals**: `port` is digits only and inside 1..65535 — anything else answers `Invalid port` and stores nothing. A field not in the list above answers `Unknown field` and stores nothing, invoking neither `setConfig()` nor the persistence callback. An empty `password` means "leave the stored one alone"; an empty `username` clears it.
+- **Refusals**: `port` is digits only and inside 1..65535 — anything else answers `Invalid port` and stores nothing. A field not in the list above answers `Unknown field` and stores nothing, invoking neither `setConfig()` nor the persistence callback. When a HomeAssistant component was given `availabilityTopic` by the application, the will follows that topic, so a `lwt_topic` edit answers `The Last Will topic is set in the application's code (the HomeAssistant availability topic): it cannot be changed from this page` and stores nothing — also while Home Assistant is off; the topic changes in the application's code. With `availabilityTopic` left empty, HomeAssistant adopts the will's topic, so the edit is saved and the discovery documents follow it at the next connection. An empty `password` means "leave the stored one alone"; an empty `username` clears it.
 
 #### `mqtt_detail` -- Component Detail Card
 
@@ -512,7 +512,7 @@ Defined in `MQTT.h` under namespace `DomoticsCore::Components`:
 
 ```cpp
 constexpr size_t MQTT_EVENT_TOPIC_SIZE = 128;    // Max topic length
-constexpr size_t MQTT_EVENT_PAYLOAD_SIZE = 700;   // Max payload (~600 bytes for HA discovery + headroom)
+constexpr size_t MQTT_EVENT_PAYLOAD_SIZE = 640;   // Max payload (~600 bytes for HA discovery + headroom)
 ```
 
 ### MQTTPublishEvent
@@ -520,7 +520,7 @@ constexpr size_t MQTT_EVENT_PAYLOAD_SIZE = 700;   // Max payload (~600 bytes for
 ```cpp
 struct MQTTPublishEvent {
     char topic[128];      // Null-terminated topic
-    char payload[700];    // Null-terminated payload
+    char payload[640];    // Null-terminated payload
     uint8_t qos = 0;
     bool retain = false;
 };
@@ -544,7 +544,7 @@ Used to request a subscription via EventBus.
 ```cpp
 struct MQTTMessageEvent {
     char topic[128];      // Received message topic
-    char payload[700];    // Received message payload
+    char payload[640];    // Received message payload
 };
 ```
 

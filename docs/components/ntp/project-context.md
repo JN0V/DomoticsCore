@@ -2,6 +2,8 @@
 sources: [DomoticsCore-NTP/library.json, DomoticsCore-NTP/platformio.ini, DomoticsCore-NTP/include/DomoticsCore/NTP.h, DomoticsCore-NTP/include/DomoticsCore/NTPEvents.h, DomoticsCore-NTP/include/DomoticsCore/NTPWebUI.h, DomoticsCore-NTP/include/DomoticsCore/NTP_ESP32.h, DomoticsCore-NTP/include/DomoticsCore/NTP_ESP8266.h, DomoticsCore-NTP/include/DomoticsCore/NTP_HAL.h, DomoticsCore-NTP/include/DomoticsCore/NTP_Stub.h, DomoticsCore-NTP/test/test_ntp_component/test_ntp_component.cpp, DomoticsCore-NTP/examples/BasicNTP/platformio.ini, DomoticsCore-NTP/examples/NTPWithWebUI/platformio.ini, tests/mocks/MockNTPClient.h]
 checked: ae5715e
 verified: agent:documentalist
+judged: 3d761db
+judged-in-parts: 3d761db
 -->
 # DomoticsCore-NTP -- AI Project Context
 
@@ -17,7 +19,7 @@ This document provides structured context for AI assistants working on the Domot
 |---|---|
 | Name | DomoticsCore-NTP |
 | Registered name | `"NTP"` |
-| Version | 1.3.0 |
+| Version | 1.4.4 |
 | Author | JN0V (DomoticsCore) |
 | License | MIT |
 | Architecture | Header-only, HAL-isolated |
@@ -30,21 +32,21 @@ This document provides structured context for AI assistants working on the Domot
 
 ```
 DomoticsCore-NTP/
-  library.json                              # PlatformIO package manifest (v1.3.0)
+  library.json                              # PlatformIO package manifest (v1.4.4)
   platformio.ini                            # Build configuration for component tests
   README.md                                 # Component README with usage examples
   SPECIFICATIONS.md                         # Design specifications document (v0.1.0, partially outdated)
   include/DomoticsCore/
-    NTP.h                      (524 lines)  # NTPConfig, NTPStatistics, NTPComponent class
+    NTP.h                      (583 lines)  # NTPConfig, NTPStatistics, NTPComponent class
     NTPEvents.h                 (21 lines)  # Event constants: ntp/synced, ntp/sync_failed
     NTP_HAL.h                   (95 lines)  # HAL routing header (selects platform impl)
     NTP_ESP32.h                 (49 lines)  # ESP32 implementation using esp_sntp
     NTP_ESP8266.h               (79 lines)  # ESP8266 implementation on lwIP's sntp client
-    NTP_Stub.h                  (27 lines)  # No-op stubs for native/test builds
+    NTP_Stub.h                  (75 lines)  # Recording stubs for native/test builds
     NTPWebUI.h                 (338 lines)  # WebUI provider, timezone lookup table
   test/
     test_ntp_component/
-      test_ntp_component.cpp   (571 lines)  # 33 Unity tests (events, lifecycle, config, memory)
+      test_ntp_component.cpp   (621 lines)  # 37 Unity tests (events, lifecycle, config, memory)
   examples/
     BasicNTP/                               # Minimal time sync example
     NTPWithWebUI/                           # Full WebUI integration example
@@ -75,7 +77,7 @@ tests/mocks/
 The main component class. Inherits `IComponent`. Registered as `"NTP"` in the component registry.
 
 - **Lifecycle**: `begin()` initializes the SNTP client via HAL; `loop()` detects sync completion or timeout; `shutdown()` stops the client.
-- **State**: Tracks `synced` (bool), `syncInProgress` (bool), `bootTime` (uint32_t).
+- **State**: Tracks `synced` (bool), `syncInProgress` (bool), `bootTime` (unsigned long).
 - **Timer**: Uses `Utils::NonBlockingDelay` for sync timeout tracking (constitution Principle X).
 - **Events**: Emits `ntp/synced` and `ntp/sync_failed` via `IComponent::emit()`.
 - **Type alias**: `SyncCallback = std::function<void(bool success)>`.
@@ -151,7 +153,7 @@ Plain struct with two `const char*` fields (`posix`, `friendly`) used in the fla
 
 ### Component Registration
 
-The component registers itself with `metadata.name = "NTP"`, `metadata.version = "1.3.0"`, `metadata.author = "DomoticsCore"`, and `metadata.description = "Network Time Protocol synchronization component"` in the constructor. Version must match `library.json` per constitution Principle XV.
+The component registers itself with `metadata.name = "NTP"`, `metadata.version = "1.4.4"`, `metadata.author = "DomoticsCore"`, and `metadata.description = "Network Time Protocol synchronization component"` in the constructor. Version must match `library.json` per constitution Principle XV.
 
 ### Event Topics
 
@@ -159,7 +161,7 @@ Follow the `<component>/<action>` hierarchical pattern: `ntp/synced`, `ntp/sync_
 
 ### Sync Detection Heuristic
 
-Time is considered "synced" when `time(nullptr) > 1000000000` (approximately 2001-09-09). The HAL uses a slightly different threshold: `time(nullptr) > 1577836800` (2020-01-01).
+Time is considered "synced" when `HAL::NTP::isSynced()` is true, i.e. `time(nullptr) > 1577836800` (2020-01-01). `NTPComponent` delegates to the HAL for this check.
 
 ### WebUI State Tracking
 
@@ -178,19 +180,19 @@ This section maps the NTP component's design to specific constitution principles
 | IV. YAGNI | Compliant | No speculative features. Only exposes what consumers need. |
 | V. Performance First | Compliant | Flash-stored timezone table saves ~3-4 KB RAM. `NonBlockingDelay` for timeouts. Minimal `loop()` overhead. |
 | VI. Modular EventBus | Compliant | Emits `ntp/synced` and `ntp/sync_failed` events. No direct references to other components. |
-| VII. File Size Limits | Compliant | `NTP.h` is ~525 lines. `NTPWebUI.h` is ~338 lines. All under the 800-line hard limit. |
+| VII. File Size Limits | Compliant | `NTP.h` is ~583 lines. `NTPWebUI.h` is ~338 lines. All under the 800-line hard limit. |
 | IX. HAL Isolation | Compliant | All `#ifdef` platform directives are confined to `NTP_HAL.h`, `NTP_ESP32.h`, `NTP_ESP8266.h`, `NTP_Stub.h`. Zero platform conditionals in business logic. |
 | X. Non-Blocking Timer | Compliant | Uses `Utils::NonBlockingDelay` for sync timeout. No `delay()` calls. `loop()` completes in well under 10 ms. |
 | XIII. Anti-Pattern Avoidance | Compliant | No singletons. No magic strings (events are centralized in `NTPEvents.h`). No blocking callbacks. |
 | XIV. Memory Leak Prevention | Compliant | No dynamic allocations in `loop()`. Constexpr lookup table avoids runtime allocations. `LazyState` avoids repeated string building. |
-| XV. Semantic Versioning | Compliant | `library.json` version `1.3.0` matches `metadata.version` in `NTPComponent` constructor. |
+| XV. Semantic Versioning | Compliant | `library.json` version `1.4.4` matches `metadata.version` in `NTPComponent` constructor. |
 
 ### Areas for Future Attention
 
-- **Principle II (TDD)**: The component has 33 native unit tests (`test/test_ntp_component/test_ntp_component.cpp`) covering events, lifecycle, config, sync status, timezones, callbacks, uptime, edge cases, and memory stability via `HeapTracker`. The mock file `tests/mocks/MockNTPClient.h` also exists. However, `NTPWebUI` has no dedicated unit tests.
+- **Principle II (TDD)**: The component has 37 native unit tests (`test/test_ntp_component/test_ntp_component.cpp`) covering events, lifecycle, config, sync status, timezones, callbacks, uptime, edge cases, and memory stability via `HeapTracker`. The mock file `tests/mocks/MockNTPClient.h` also exists. However, `NTPWebUI` has no dedicated unit tests.
 - **Principle XI (Centralized Storage)**: Configuration persistence is handled via a callback (`setConfigSaveCallback`), which is the correct decoupled pattern. The callback should delegate to the Storage component, not directly to Preferences.
 - **Stale code comment**: `NTPWebUI` class docstring lists four UI contexts but only two (`ntp_time`, `ntp_settings`) are implemented.
-- **Version fallback**: `NTPWebUI::getWebUIVersion()` returns `"1.0.2"` as a fallback when the NTP pointer is null, which does not match the current component version `1.3.0`. This is cosmetic but should be updated.
+- **Version fallback**: `NTPWebUI::getWebUIVersion()` returns an empty `String` when the NTP pointer is null, and the component's `metadata.version` otherwise.
 
 ---
 
