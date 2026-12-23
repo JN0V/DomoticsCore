@@ -261,6 +261,18 @@ inline void MQTTComponent::disconnect() {
     emitLinkState(false);
 }
 
+inline void MQTTComponent::switchOff() {
+    if (isConnected()) {
+        disconnect();
+    } else if (state == MQTTState::Connected) {
+        // The broker dropped the link and loop() has not run since: the state
+        // still says Connected, so disconnect() would do nothing and
+        // setConfig() would keep enabled=true for a session that is gone.
+        announceConnectionLost();
+    }
+    config.enabled = false;
+}
+
 inline void MQTTComponent::resetReconnect() {
     // Leaving Connected silently would leave every subscriber believing the
     // link is up: close the session and say so.

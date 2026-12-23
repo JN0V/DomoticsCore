@@ -205,9 +205,10 @@ public:
                     // Disabling: leave the broker first. setConfig() keeps
                     // enabled=true for a live session (a reload from flash must
                     // not drop it), and the reconnection in loop() would then
-                    // bring the device back on the broker.
+                    // bring the device back on the broker. switchOff() also
+                    // covers a link the broker dropped before loop() noticed.
                     if (wasEnabled && !newEnabled) {
-                        mqtt->disconnect();
+                        mqtt->switchOff();
                     }
 
                     mqtt->setConfig(cfg);
