@@ -148,6 +148,33 @@ void test_new_settings_from_a_phone_on_the_rescue_ap(void) {
     TEST_ASSERT_EQUAL_INT((int)Mode::Station, (int)HAL::WiFiHAL::getMode());
 }
 
+// A phone left on the rescue AP holds the automatic attempts one rescue
+// delay at most: past it the station tries again, and when its network is
+// back it connects and the rescue AP closes, phone or not.
+void test_a_phone_left_on_the_rescue_ap_holds_attempts_one_delay_at_most(void) {
+    buildDevice(TEN_MINUTES);
+    runFor(TEN_MINUTES + 20000);
+    TEST_ASSERT_TRUE(apUp());
+    const auto& st = HAL::WiFiImpl::stubWifiState();
+
+    HAL::WiFiImpl::setAPStationCountForTest(1);
+    runFor(20000);                                  // the attempt under way ends
+    const unsigned connectBefore = st.connectCalls;
+    runFor(TEN_MINUTES - 60000);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(connectBefore, st.connectCalls,
+                                   "the phone was not given its rescue delay");
+
+    runFor(60000);
+    TEST_ASSERT_GREATER_THAN_UINT_MESSAGE(connectBefore, st.connectCalls,
+                                          "a phone left on the rescue AP held the attempts past the delay");
+    TEST_ASSERT_EQUAL_STRING("Net", st.lastConnectSSID.c_str());
+
+    HAL::WiFiImpl::setConnectedForTest(true);
+    runFor(TEN_MINUTES + 20000);
+    TEST_ASSERT_TRUE(wifiPtr->isSTAConnected());
+    TEST_ASSERT_FALSE_MESSAGE(apUp(), "the rescue AP stayed open with the network back");
+}
+
 // The delay turned off while the rescue AP is open closes it; the station
 // keeps trying.
 void test_turning_the_delay_off_closes_the_rescue_ap(void) {
@@ -188,6 +215,7 @@ int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_the_card_sets_the_rescue_delay);
     RUN_TEST(test_new_settings_from_a_phone_on_the_rescue_ap);
+    RUN_TEST(test_a_phone_left_on_the_rescue_ap_holds_attempts_one_delay_at_most);
     RUN_TEST(test_turning_the_delay_off_closes_the_rescue_ap);
     RUN_TEST(test_the_permanent_ap_takes_the_rescue_ap_over);
     return UNITY_END();

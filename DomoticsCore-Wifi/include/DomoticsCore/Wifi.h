@@ -118,6 +118,7 @@ private:
     bool rescueAPOpen_ = false;
     bool rescueWarned_ = false;              // the "no valid AP password" warning, once an outage
     bool rescueAttemptDue_ = false;          // new settings saved through the rescue AP: try them now
+    uint32_t lastAttemptAt_ = 0;             // when the last station attempt started (getMillis)
     
 public:
     /**
@@ -299,15 +300,17 @@ public:
         
         // Handle reconnection attempts. While a phone is on the rescue AP the
         // automatic ones wait: an attempt moves the radio off the AP's channel
-        // and can cut the phone off while it edits the settings. Settings saved
-        // through the page are tried at once all the same.
+        // and can cut the phone off while it edits the settings. The wait is
+        // capped: one attempt a rescue delay all the same, so a phone that
+        // stays joined never keeps the device off its own network. Settings
+        // saved through the page are tried at once.
         if (rescueAttemptDue_ && !isConnecting && !isSTAConnected()) {
             rescueAttemptDue_ = false;
             DLOG_I(LOG_WIFI, "Trying the new WiFi settings beside the rescue AP");
             reconnectTimer.reset();
             startConnection();
         } else if (shouldConnect && !isConnecting && !isSTAConnected() && reconnectTimer.isReady() &&
-                   !(rescueAPOpen_ && HAL::WiFiHAL::getAPStationCount() > 0)) {
+                   !phoneHoldsRescueAP()) {
             DLOG_I(LOG_WIFI, "Attempting Wifi reconnection...");
             startConnection();
         }
@@ -981,6 +984,13 @@ private:
 #endif
     }
 
+    // A phone is on the rescue AP and the last attempt is younger than one
+    // rescue delay: the automatic attempt waits.
+    bool phoneHoldsRescueAP() const {
+        return rescueAPOpen_ && HAL::WiFiHAL::getAPStationCount() > 0 &&
+               HAL::Platform::getMillis() - lastAttemptAt_ < rescueAPDelayMs_;
+    }
+
     void closeRescueAP(const char* why) {
         rescueAPOpen_ = false;
         rescueAttemptDue_ = false;
@@ -1105,6 +1115,7 @@ private:
         
         isConnecting = true;
         connectionStartTime = HAL::Platform::getMillis();
+        lastAttemptAt_ = connectionStartTime;
         connectionTimer.reset();
     }
     
