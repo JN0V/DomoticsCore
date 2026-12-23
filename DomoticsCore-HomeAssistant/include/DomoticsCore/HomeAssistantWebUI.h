@@ -219,6 +219,14 @@ public:
         }
 
         if (namesTheAvailabilityTopic) {
+            // Every discovery topic is built from node_id and discovery_prefix:
+            // the documents retained under the old ones would stay in Home
+            // Assistant for ever, unavailable, next to the new ones (#391).
+            // Clear them while the config still names them; the new documents
+            // follow from publishDiscovery() below. Offline, MQTT queues these
+            // and sends them, in order, before the new documents.
+            ha->removeDiscovery();
+
             // setConfig regenerates the topic only when it is empty
             // (HomeAssistant.h:465-475), so a changed node id would otherwise keep
             // publishing availability on the previous node's topic. Clear it only
