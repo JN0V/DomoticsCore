@@ -201,21 +201,25 @@ public:
                     bool newEnabled = (value == "true" || value == "1");
                     bool wasEnabled = cfg.enabled;
                     cfg.enabled = newEnabled;
-                    
-                    // Handle state change
+
+                    // Disabling: leave the broker first. setConfig() keeps
+                    // enabled=true for a live session (a reload from flash must
+                    // not drop it), and the reconnection in loop() would then
+                    // bring the device back on the broker.
+                    if (wasEnabled && !newEnabled) {
+                        mqtt->disconnect();
+                    }
+
                     mqtt->setConfig(cfg);
-                    
+
                     // Persist the change
                     if (onConfigSaved) {
                         onConfigSaved(cfg);
                     }
-                    
+
                     if (!wasEnabled && newEnabled) {
                         // Enabling: connect
                         mqtt->connect();
-                    } else if (wasEnabled && !newEnabled) {
-                        // Disabling: disconnect
-                        mqtt->disconnect();
                     }
                     return "{\"success\":true}";
                 } else if (field == "broker") {
