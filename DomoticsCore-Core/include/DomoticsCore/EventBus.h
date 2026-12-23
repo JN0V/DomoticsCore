@@ -21,14 +21,18 @@ namespace Utils {
 /**
  * What one queued event costs the heap.
  *
- * A close estimate, not a ceiling: a full queue measures 2-3 % above what this
- * charges on the platforms a board has measured.
+ * An upper bound on the platforms a board has measured: a deque slot, a payload
+ * block, a topic block, and kResidue, the 56 B a full queue was weighed to take
+ * beyond its blocks on both an ESP32-C3 and a nodemcuv2, spread over 16 events
+ * so that a half-full queue is bounded too. The suite
+ * test/test_eventbus_heap_board asserts it against a board's heap.
  */
 struct QueueCostShape {
     // The allocator's figures are the platform's, not this file's (Constitution IX).
     static constexpr size_t kNode     = HAL::Platform::AllocatorShape::kDequeNodeBytes;
     static constexpr size_t kOverhead = HAL::Platform::AllocatorShape::kBlockOverhead;
     static constexpr size_t kSsoChars = HAL::Platform::AllocatorShape::kSsoChars;
+    static constexpr size_t kResidue  = HAL::Platform::AllocatorShape::kEventResidueBytes;
     static constexpr size_t roundUp4(size_t n) { return ((n + 3) / 4) * 4; }
     static constexpr size_t block(size_t n) { return n == 0 ? 0 : kOverhead + roundUp4(n); }
     // Arduino String rounds its buffer to (len + 16) & ~0xf (WString.cpp:193);
@@ -42,10 +46,10 @@ struct QueueCostShape {
 // initialiser cannot call a member of a class that is not yet complete.
 struct QueueCost : QueueCostShape {
     static constexpr size_t of(size_t payloadBytes, size_t topicLen) {
-        return kNode + block(payloadBytes) + topicBlock(topicLen);
+        return kNode + block(payloadBytes) + topicBlock(topicLen) + kResidue;
     }
     // A complete event: drop the topic term and the budget holds 30, not 32.
-    static constexpr size_t kReference   = kNode + block(770) + topicBlock(12);
+    static constexpr size_t kReference   = kNode + block(770) + topicBlock(12) + kResidue;
 // Set DOMOTICS_EVENTBUS_QUEUE_BYTES in build_flags, never in build_src_flags:
 // enqueue() is inline, so the application and the library would compile
 // against different budgets and the linker would pick one silently.

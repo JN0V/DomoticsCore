@@ -582,6 +582,7 @@ struct AllocatorShape {
     static constexpr size_t kDequeNodeBytes = 33;  ///< deque chunk 512 + 16, over 16 elements
     static constexpr size_t kBlockOverhead  = 16;  ///< TLSF header 4 + light poisoning 12
     static constexpr size_t kSsoChars       = 14;  ///< a String this long or shorter allocates nothing
+    static constexpr size_t kEventResidueBytes = 4;  ///< per event: the 56 B a full queue takes beyond its blocks, over 16
     static constexpr bool   kMeasured       = true;
 };
 #else
@@ -589,6 +590,7 @@ struct AllocatorShape {
     static constexpr size_t kDequeNodeBytes = 80;
     static constexpr size_t kBlockOverhead  = 24;
     static constexpr size_t kSsoChars       = 10;
+    static constexpr size_t kEventResidueBytes = 4;  ///< as the measured targets: 56 B a queue, over 16 events
     static constexpr bool   kMeasured       = false;
 };
 #endif

@@ -95,12 +95,17 @@ void setup() {
 
     // #8: does the budget hold in the queue on this board, or does the OOM come
     // before the drop? Fill to the budget with reference events.
+    // The model-against-heap verdict this block only prints is asserted, at half
+    // and full budget, by DomoticsCore-Core/test/test_eventbus_heap_board.
     Serial.println("\n[#8] fill up to the budget");
     {
         bus.reset();
         for (int i = 0; i < 8; ++i) bus.poll();
-        const uint32_t before = freeHeap();
+        // Allocated before the baseline: taken after it, its own 830 B block was
+        // read as queue (29 096 B against 28 192 modelled on an ESP32-C3, of which
+        // 848 B was this vector).
         std::vector<uint8_t> big(830, 0x5A);
+        const uint32_t before = freeHeap();
         size_t n = 0;
         uint32_t low = before;
         while (bus.getDroppedCount() == 0 && n < 64) {

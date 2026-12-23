@@ -549,6 +549,7 @@ struct AllocatorShape {
     static constexpr size_t kDequeNodeBytes = 29;  ///< deque chunk 512 over 18 elements, rounded up
     static constexpr size_t kBlockOverhead  = 8;   ///< umm header, no poisoning
     static constexpr size_t kSsoChars       = 10;  ///< a String this long or shorter allocates nothing
+    static constexpr size_t kEventResidueBytes = 4;  ///< per event: the 56 B a full queue takes beyond its blocks, over 16
     static constexpr bool   kMeasured       = true;
 };
 

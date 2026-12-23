@@ -914,6 +914,7 @@ struct AllocatorShape {
     static constexpr size_t kDequeNodeBytes = 80;
     static constexpr size_t kBlockOverhead  = 24;
     static constexpr size_t kSsoChars       = 10;
+    static constexpr size_t kEventResidueBytes = 4;  ///< as the measured targets: 56 B a queue, over 16 events
     static constexpr bool   kMeasured       = false;
 };
 

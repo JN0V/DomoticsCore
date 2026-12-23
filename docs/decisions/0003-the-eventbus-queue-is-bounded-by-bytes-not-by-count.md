@@ -56,6 +56,16 @@ fixed per-queue cost. The budget is a close estimate of the heap the queue holds
 not a ceiling on it, and the sentence that claimed otherwise was written before
 anything compared the two.
 
+**Bounded again, by a residue term (TEST-10).** Most of that residue was the
+probe's own: its 830 B payload vector was allocated after the baseline, 848 B on
+the ESP32-C3 and 840 B on the nodemcuv2. Taken out, with the deque's chunk
+staircase, both boards leave the same 56 B outside the per-event constants.
+`QueueCost::of()` now charges it as `kResidue`, a platform constant of 4 B an
+event: 64 B at half the budget, 128 B at full, so the model bounds the heap at
+both fill levels whether the 56 B is per queue or per event. The board suite
+`DomoticsCore-Core/test/test_eventbus_heap_board` asserts that bound, and a
+tight one, on each board it is run on.
+
 ## Consequences
 
 The boot burst costs about 6 KB against a 28 KB budget and loses nothing. The
