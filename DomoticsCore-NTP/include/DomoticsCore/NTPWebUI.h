@@ -54,7 +54,9 @@ inline constexpr TimezoneLookupEntry TIMEZONE_LOOKUP[] = {
     {"EAT-3", "Nairobi"},
     {"SAST-2", "Johannesburg"},
     {"WAT-1", "Lagos"},
-    {"EET-2EEST,M3.5.5/0,M10.5.5/0", "Jerusalem"},
+    // Israel: summer starts on the Friday before the last Sunday of March
+    // (fourth Thursday + 26 h), ends on the last Sunday of October at 02:00.
+    {"IST-2IDT,M3.4.4/26,M10.5.0", "Jerusalem"},
     {"<+03>-3", "Riyadh"},
 };
 
