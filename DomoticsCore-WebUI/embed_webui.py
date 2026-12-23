@@ -253,11 +253,39 @@ def find_webui_sources(env):
         f"Please ensure 'webui_src/' directory exists in DomoticsCore-WebUI package."
     )
 
-# Locate WebUI sources
-src_dir = find_webui_sources(env)
-
 # Project dir for the example
 example_dir = Path(env["PROJECT_DIR"])
+
+# Detect whether this example actually uses WebUI
+def example_uses_webui() -> bool:
+    src = example_dir / "src"
+    if not src.exists():
+        return False
+    for p in src.rglob("*.*"):
+        if p.suffix.lower() not in {".cpp", ".c", ".hpp", ".h", ".ino"}:
+            continue
+        try:
+            text = p.read_text(errors="ignore")
+        except Exception:
+            continue
+        # Support both include paths and class name usage
+        if (
+            "DomoticsCore/WebUI.h" in text
+            or "WebUIComponent" in text
+            or "DomoticsCore/System.h" in text  # System.h includes WebUI
+        ):
+            return True
+    return False
+
+# Skip early so the hard-failing source lookup below never runs
+# for projects that do not use WebUI (e.g. when the library sits in the
+# global lib dir and is scanned for unrelated projects).
+if not example_uses_webui():
+    print("Skipping WebUI asset embedding: example does not include WebUI")
+    Return()
+
+# Locate WebUI sources
+src_dir = find_webui_sources(env)
 
 # Determine output directories for generated assets
 # Local dev: write to DomoticsCore-WebUI/include/DomoticsCore/Generated
@@ -312,31 +340,6 @@ assets = [
     ("style.css", "WEBUI_CSS_GZ"),
     ("app.js", "WEBUI_JS_GZ"),
 ]
-
-# Detect whether this example actually uses WebUI
-def example_uses_webui() -> bool:
-    src = example_dir / "src"
-    if not src.exists():
-        return False
-    for p in src.rglob("*.*"):
-        if p.suffix.lower() not in {".cpp", ".c", ".hpp", ".h", ".ino"}:
-            continue
-        try:
-            text = p.read_text(errors="ignore")
-        except Exception:
-            continue
-        # Support both include paths and class name usage
-        if (
-            "DomoticsCore/WebUI.h" in text
-            or "WebUIComponent" in text
-            or "DomoticsCore/System.h" in text  # System.h includes WebUI
-        ):
-            return True
-    return False
-
-if not example_uses_webui():
-    print("Skipping WebUI asset embedding: example does not include WebUI")
-    Return()
 
 def to_c_array(data: bytes) -> str:
     # Format as comma-separated hex bytes, wrapped to reasonable line length
