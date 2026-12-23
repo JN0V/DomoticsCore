@@ -1,0 +1,131 @@
+/**
+ * @file test_system_rescue_ap.cpp
+ * @brief The rescue AP's settings through System: the `wifi_rescue` key,
+ *        the SystemConfig field, and the AP name the loader leaves to it.
+ */
+
+#include <unity.h>
+#include <DomoticsCore/System.h>
+
+using namespace DomoticsCore;
+using namespace DomoticsCore::SystemHelpers;
+
+void setUp(void) {}
+void tearDown(void) {
+    HAL::WiFiImpl::resetWifiStateForTest();
+    HAL::Platform::resetMillisForTest();
+}
+
+struct Fixture {
+    Core core;
+    Components::WifiComponent* wifi = nullptr;
+    Components::StorageComponent* storage = nullptr;
+
+    explicit Fixture(Components::WifiComponent* w = nullptr) {
+        std::unique_ptr<Components::WifiComponent> wifiPtr(
+            w ? w : new Components::WifiComponent(String(""), String("")));
+        wifi = wifiPtr.get();
+        core.addComponent(std::move(wifiPtr));
+        Components::StorageConfig sc;
+        sc.namespace_name = "rescuens";
+        auto sPtr = std::make_unique<Components::StorageComponent>(sc);
+        storage = sPtr.get();
+        core.addComponent(std::move(sPtr));
+        core.begin();
+    }
+};
+
+static SystemConfig storageEnabled() {
+    SystemConfig config;
+    config.enableStorage = true;
+    return config;
+}
+
+void test_the_stored_delay_is_loaded(void) {
+    Fixture f;
+    f.storage->putString("wifi_ssid", "Net");
+    f.storage->putInt("wifi_rescue", 600000);
+
+    SystemConfig config = storageEnabled();
+    loadAllConfigs(f.core, config, f.wifi);
+
+    TEST_ASSERT_EQUAL_UINT32(600000, f.wifi->getConfig().rescueAPDelay);
+}
+
+void test_an_absent_delay_keeps_the_component_s(void) {
+    Fixture f;
+    f.storage->putString("wifi_ssid", "Net");
+    f.wifi->setRescueAPDelay(300000);
+
+    SystemConfig config = storageEnabled();
+    loadAllConfigs(f.core, config, f.wifi);
+
+    TEST_ASSERT_EQUAL_UINT32(300000, f.wifi->getConfig().rescueAPDelay);
+}
+
+void test_the_key_is_registered(void) {
+    Fixture f;
+    SystemConfig config = storageEnabled();
+    registerStorageKeys(f.core, config);
+    f.storage->putInt("wifi_rescue", 60000);
+    TEST_ASSERT_TRUE(f.storage->dumpContents().indexOf("wifi_rescue") >= 0);
+}
+
+// An AP name set on the component, none stored, the AP off: kept, not
+// replaced by the one made from the device name.
+void test_a_set_ap_name_is_kept_for_the_rescue_ap(void) {
+    auto* w = new Components::WifiComponent(String("Net"), String("pw"));
+    Components::WifiConfig wc = w->getConfig();
+    wc.apSSID = "MyRescue";
+    w->setConfig(wc);
+    Fixture f(w);
+    f.storage->putString("wifi_ssid", "Net");
+
+    SystemConfig config = storageEnabled();
+    config.deviceName = "Kitchen";
+    loadAllConfigs(f.core, config, f.wifi);
+
+    TEST_ASSERT_EQUAL_STRING("MyRescue", f.wifi->getConfig().apSSID.c_str());
+}
+
+// A System built with an SSID and a rescue delay hands the component the
+// delay, the AP password and the name made from the device name, with the
+// AP left off.
+void test_system_config_reaches_the_component(void) {
+    SystemConfig cfg = SystemConfig::minimal();
+    cfg.deviceName = "Kitchen";
+    cfg.wifiSSID = "Net";
+    cfg.wifiPassword = "pw";
+    cfg.wifiAPPassword = "rescuepw1";
+    cfg.wifiRescueAPDelay = 600000;
+    System sys(cfg);
+    TEST_ASSERT_TRUE(sys.begin());
+
+    Components::WifiConfig wc = sys.getWiFi()->getConfig();
+    TEST_ASSERT_EQUAL_UINT32(600000, wc.rescueAPDelay);
+    TEST_ASSERT_EQUAL_STRING(defaultApSsid("Kitchen").c_str(), wc.apSSID.c_str());
+    TEST_ASSERT_EQUAL_STRING("rescuepw1", wc.apPassword.c_str());
+    TEST_ASSERT_FALSE(wc.enableAP);
+    TEST_ASSERT_EQUAL_STRING("Net", wc.ssid.c_str());
+}
+
+void test_the_system_default_is_off(void) {
+    SystemConfig cfg;
+    TEST_ASSERT_EQUAL_UINT32(0, cfg.wifiRescueAPDelay);
+    SystemConfig minimal = SystemConfig::minimal();
+    minimal.wifiSSID = "Net";
+    System sys(minimal);
+    TEST_ASSERT_TRUE(sys.begin());
+    TEST_ASSERT_EQUAL_UINT32(0, sys.getWiFi()->getRescueAPDelay());
+}
+
+int main(int, char**) {
+    UNITY_BEGIN();
+    RUN_TEST(test_the_stored_delay_is_loaded);
+    RUN_TEST(test_an_absent_delay_keeps_the_component_s);
+    RUN_TEST(test_the_key_is_registered);
+    RUN_TEST(test_a_set_ap_name_is_kept_for_the_rescue_ap);
+    RUN_TEST(test_system_config_reaches_the_component);
+    RUN_TEST(test_the_system_default_is_off);
+    return UNITY_END();
+}
