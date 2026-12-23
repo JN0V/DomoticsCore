@@ -200,6 +200,9 @@ void test_each_effect_name_is_parsed(void) {
 
     for (const auto& c : cases) {
         Fixture f;
+        // Switched on first: an effect chosen on a LED switched off is kept
+        // for the switch and does not light it (#388).
+        post(f.ui, "enabled_toggle", "true");
         TEST_ASSERT_TRUE(succeeded(post(f.ui, "effect", c.name)));
         TEST_ASSERT_TRUE(contains(f.led.getLEDStatus(0), c.expected));
     }
