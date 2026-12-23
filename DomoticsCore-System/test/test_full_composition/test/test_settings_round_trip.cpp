@@ -9,6 +9,9 @@
 
 #include <unity.h>
 #include <DomoticsCore/System.h>
+#include <fstream>
+#include <string>
+#include <vector>
 
 using namespace DomoticsCore;
 using namespace DomoticsCore::Components;
@@ -437,6 +440,167 @@ void test_a_will_topic_edit_is_refused_when_the_code_names_the_availability_topi
         "the edit was refused but the Last Will moved anyway");
 }
 
+// --- the getting-started guide's "add MQTT" and "add NTP" steps -----------------
+
+namespace {
+
+// Reads a file given from the repository's root, whichever directory the test
+// program runs from: the working directory and its parents, then the
+// directories above this source file.
+bool readRepoFile(const char* rel, std::vector<std::string>& lines) {
+    std::vector<std::string> bases = {"", "../", "../../", "../../../", "../../../../"};
+    std::string here = __FILE__;
+    for (size_t cut = here.rfind('/'); cut != std::string::npos && cut > 0; cut = here.rfind('/', cut - 1)) {
+        bases.push_back(here.substr(0, cut + 1));
+    }
+    for (const std::string& base : bases) {
+        std::ifstream in(base + rel);
+        if (!in.good()) continue;
+        std::string line;
+        while (std::getline(in, line)) lines.push_back(line);
+        return true;
+    }
+    return false;
+}
+
+// The lines, trimmed, of the first fenced code block of a page holding
+// `marker`; empty when no block holds it.
+std::vector<std::string> snippetHolding(const std::vector<std::string>& page, const char* marker) {
+    std::vector<std::string> block;
+    bool inside = false;
+    bool found = false;
+    for (const std::string& raw : page) {
+        const size_t from = raw.find_first_not_of(" \t\r");
+        const size_t to = raw.find_last_not_of(" \t\r");
+        const std::string l = from == std::string::npos ? "" : raw.substr(from, to - from + 1);
+        if (l.rfind("```", 0) == 0) {
+            if (inside && found) return block;
+            inside = !inside;
+            block.clear();
+            continue;
+        }
+        if (!inside) continue;
+        block.push_back(l);
+        if (l.find(marker) != std::string::npos) found = true;
+    }
+    return {};
+}
+
+bool holdsLine(const std::vector<std::string>& block, const std::string& line) {
+    for (const std::string& l : block) if (l == line) return true;
+    return false;
+}
+
+bool setsTheRemovedServerField(const std::vector<std::string>& block) {
+    for (const std::string& l : block) {
+        if (l.rfind("ntpConfig.server ", 0) == 0 || l.rfind("ntpConfig.server=", 0) == 0) return true;
+    }
+    return false;
+}
+
+// The two ways the NTP step may set its server, each run below as written.
+const char* const kNtpAssign = "ntpConfig.servers = {\"pool.ntp.org\"};";
+const char* const kNtpPush = "ntpConfig.servers.push_back(\"pool.ntp.org\");";
+
+}  // namespace
+
+// The guide's MQTT and NTP steps work.
+// Given the code of the guide's "add MQTT" and "add NTP" steps (read from
+//       docs/getting-started.md and, for the same steps, from
+//       DomoticsCore-System/README.md; run after the system has begun),
+// When it is compiled and run on the native stubs,
+// Then it compiles, and both components have begun.
+//
+// Clauses, each with what fails if a change gets it wrong:
+// - the guide's code is the code run here: the guide's MQTT snippet holds,
+//   word for word, the four lines run below; its NTP snippet sets no
+//   `ntpConfig.server` (a field NTPConfig lacks, so it does not compile) and
+//   sets `ntpConfig.servers` by one of the two lines run below, beside the
+//   NTPComponent and addComponent lines run below; the System README's same
+//   steps likewise (its add line on `system.getCore()`);
+// - after system.begin(): a minimal System begun first, asserted true;
+//   minimal() adds neither MQTT nor NTP itself;
+// - both adds accepted: addComponent returns true for each;
+// - it compiles: this suite builds those lines against the real headers;
+// - both have begun: after the system's next loop, "MQTT" and "NTP" are
+//   found by name, active, with a successful last status (the base leaves
+//   both inactive).
+// Cheapest wrong change: fix the registry and leave the guide's NTP step
+// on `ntpConfig.server`; the guide-text checks fail.
+void test_the_guides_mqtt_and_ntp_steps_start_both_components() {
+    const char* const mqttLines[] = {
+        "MQTTConfig mqttConfig;",
+        "mqttConfig.broker = \"192.168.1.100\";",
+        "auto mqtt = std::make_unique<MQTTComponent>(mqttConfig);",
+    };
+    bool guideUsesPush = false;
+    const char* const docs[][2] = {
+        {"docs/getting-started.md", "domotics->getCore()"},
+        {"DomoticsCore-System/README.md", "system.getCore()"},
+    };
+    for (const auto& doc : docs) {
+        const std::string path = doc[0];
+        const std::string coreCall = doc[1];
+        std::vector<std::string> page;
+        TEST_ASSERT_TRUE_MESSAGE(readRepoFile(path.c_str(), page), (path + " was not found").c_str());
+
+        const std::vector<std::string> mqttStep = snippetHolding(page, "std::make_unique<MQTTComponent>(mqttConfig)");
+        TEST_ASSERT_FALSE_MESSAGE(mqttStep.empty(), (path + " has no MQTT step").c_str());
+        for (const char* line : mqttLines) {
+            TEST_ASSERT_TRUE_MESSAGE(holdsLine(mqttStep, line),
+                (path + "'s MQTT step does not hold the line this test runs: " + line).c_str());
+        }
+        TEST_ASSERT_TRUE_MESSAGE(holdsLine(mqttStep, coreCall + ".addComponent(std::move(mqtt));"),
+            (path + "'s MQTT step does not add the component as this test does").c_str());
+
+        const std::vector<std::string> ntpStep = snippetHolding(page, "std::make_unique<NTPComponent>(ntpConfig)");
+        TEST_ASSERT_FALSE_MESSAGE(ntpStep.empty(), (path + " has no NTP step").c_str());
+        TEST_ASSERT_FALSE_MESSAGE(setsTheRemovedServerField(ntpStep),
+            (path + "'s NTP step sets ntpConfig.server, a field NTPConfig does not have").c_str());
+        const bool assigns = holdsLine(ntpStep, kNtpAssign);
+        const bool pushes = holdsLine(ntpStep, kNtpPush);
+        TEST_ASSERT_TRUE_MESSAGE(assigns || pushes,
+            (path + "'s NTP step does not set the server through a line this test runs").c_str());
+        TEST_ASSERT_TRUE(holdsLine(ntpStep, "NTPConfig ntpConfig;"));
+        TEST_ASSERT_TRUE(holdsLine(ntpStep, "auto ntp = std::make_unique<NTPComponent>(ntpConfig);"));
+        TEST_ASSERT_TRUE_MESSAGE(holdsLine(ntpStep, coreCall + ".addComponent(std::move(ntp));"),
+            (path + "'s NTP step does not add the component as this test does").c_str());
+        if (path == "docs/getting-started.md") guideUsesPush = pushes && !assigns;
+    }
+
+    auto domotics = std::make_unique<System>(SystemConfig::minimal());
+    TEST_ASSERT_TRUE(domotics->begin());
+
+    // After system.begin(): the guide's MQTT step.
+    MQTTConfig mqttConfig;
+    mqttConfig.broker = "192.168.1.100";
+    auto mqtt = std::make_unique<MQTTComponent>(mqttConfig);
+    TEST_ASSERT_TRUE(domotics->getCore().addComponent(std::move(mqtt)));
+
+    // The guide's NTP step, with the server line the guide holds.
+    NTPConfig ntpConfig;
+    if (guideUsesPush) {
+        ntpConfig.servers.push_back("pool.ntp.org");
+    } else {
+        ntpConfig.servers = {"pool.ntp.org"};
+    }
+    auto ntp = std::make_unique<NTPComponent>(ntpConfig);
+    TEST_ASSERT_TRUE(domotics->getCore().addComponent(std::move(ntp)));
+
+    domotics->loop();
+
+    IComponent* mqttFound = domotics->getCore().getComponent("MQTT");
+    IComponent* ntpFound = domotics->getCore().getComponent("NTP");
+    TEST_ASSERT_NOT_NULL_MESSAGE(mqttFound, "the guide's MQTT component is not registered");
+    TEST_ASSERT_NOT_NULL_MESSAGE(ntpFound, "the guide's NTP component is not registered");
+    TEST_ASSERT_TRUE_MESSAGE(mqttFound->isActive(), "the guide's MQTT component never began");
+    TEST_ASSERT_TRUE_MESSAGE(ntpFound->isActive(), "the guide's NTP component never began");
+    TEST_ASSERT_EQUAL(ComponentStatus::Success, mqttFound->getLastStatus());
+    TEST_ASSERT_EQUAL(ComponentStatus::Success, ntpFound->getLastStatus());
+
+    domotics->getCore().shutdown();
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_the_fixture_persists_across_boots);
@@ -454,5 +618,6 @@ int main(int, char**) {
     RUN_TEST(test_a_will_topic_edit_is_saved_when_the_availability_topic_was_generated);
     RUN_TEST(test_a_will_turned_on_then_edited_reaches_the_discovery_documents);
     RUN_TEST(test_a_will_topic_edit_is_refused_when_the_code_names_the_availability_topic);
+    RUN_TEST(test_the_guides_mqtt_and_ntp_steps_start_both_components);
     return UNITY_END();
 }
