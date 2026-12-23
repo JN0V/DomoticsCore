@@ -175,12 +175,60 @@ void test_a_pass_under_way_announces_the_topic_once() {
     core.shutdown();
 }
 
+
+// A document the generated attributes topic alone takes over the event field
+// is still sent, without that topic, rather than refused whole: a light under
+// a 22-character node id is near the field already, and a refused document
+// would leave the light out of Home Assistant after the next removal.
+void test_a_document_over_the_field_with_the_topic_is_sent_without_it() {
+    PublishLog log;
+    Core core;
+    HAConfig config;
+    HA::setField(config.nodeId, "node_id_of_22_chars_ab", sizeof(config.nodeId));
+    HA::setField(config.deviceName, "Device", sizeof(config.deviceName));
+    HA::setField(config.manufacturer, "Mfg", sizeof(config.manufacturer));
+    HA::setField(config.model, "Model", sizeof(config.model));
+    HA::setField(config.swVersion, "2.14.1", sizeof(config.swVersion));
+    auto owned = std::make_unique<HomeAssistantComponent>(config);
+    HomeAssistantComponent* ha = owned.get();
+    owned->addLight("lamp", "Lamp");
+    core.addComponent(std::move(owned));
+    core.begin();
+    recordPublishes(core, log);
+    simulateMqttConnect(core);
+    pump(core);
+
+    const char* config_t = "homeassistant/light/node_id_of_22_chars_ab/lamp/config";
+    const String before = lastConfigSince(log, 0, config_t);
+    TEST_ASSERT_TRUE_MESSAGE(before.length() > 0, "setup: the light was not announced");
+    // The generated topic and its key add this much to the document.
+    const size_t added = strlen(",\"json_attr_t\":\"\"")
+        + strlen("homeassistant/light/node_id_of_22_chars_ab/lamp/attributes");
+    TEST_ASSERT_TRUE_MESSAGE(before.length() < MQTT_EVENT_PAYLOAD_SIZE
+                             && before.length() + added >= MQTT_EVENT_PAYLOAD_SIZE,
+                             "setup: the topic no longer takes this document over the field");
+
+    JsonDocument attrs;
+    attrs["calibrated"] = true;
+    ha->publishAttributes("lamp", attrs);
+    pump(core);
+    const size_t pass = log.size();
+    ha->publishDiscovery();
+    pump(core);
+
+    TEST_ASSERT_EQUAL_INT(1, configsSince(log, pass, config_t));
+    TEST_ASSERT_EQUAL_STRING(before.c_str(), lastConfigSince(log, pass, config_t).c_str());
+    TEST_ASSERT_EQUAL_UINT32(0, ha->getStatistics().discoveryRefused);
+    core.shutdown();
+}
+
 static int runAllTests() {
     UNITY_BEGIN();
     RUN_TEST(test_an_entity_with_no_attributes_is_unchanged);
     RUN_TEST(test_attributes_of_one_entity_leave_the_others_alone);
     RUN_TEST(test_refused_attributes_are_not_announced);
     RUN_TEST(test_a_pass_under_way_announces_the_topic_once);
+    RUN_TEST(test_a_document_over_the_field_with_the_topic_is_sent_without_it);
     return UNITY_END();
 }
 

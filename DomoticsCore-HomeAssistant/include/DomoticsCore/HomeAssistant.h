@@ -1021,6 +1021,23 @@ private:
         
         String payload;
         serializeJson(doc, payload);
+        // The generated attributes topic is the component's own addition, made
+        // when attributes were published: when it alone takes the document over
+        // the event field, the entity is still announced, without it, rather
+        // than lost to Home Assistant at the next removal. A topic set by hand
+        // is the caller's: never dropped, refused aloud with the rest.
+        if (payload.length() >= MQTT_EVENT_PAYLOAD_SIZE && entity->attributesPublished
+            && entity->jsonAttributesTopic.isEmpty() && doc["json_attr_t"].is<const char*>()) {
+            doc.remove("json_attr_t");
+            String without;
+            serializeJson(doc, without);
+            if (without.length() < MQTT_EVENT_PAYLOAD_SIZE) {
+                DLOG_W(LOG_HA, "Discovery for '%s' is %u bytes with its attributes topic, over the %u-byte event field: "
+                       "sent without it, so Home Assistant does not show its attributes",
+                       entity->id.c_str(), (unsigned)payload.length(), (unsigned)(MQTT_EVENT_PAYLOAD_SIZE - 1));
+                payload = std::move(without);
+            }
+        }
         char topic[HA_TOPIC_BUF_SIZE];
         char stateTopic[HA_TOPIC_BUF_SIZE];
         if (!topicFitsTheWire(entity->getDiscoveryTopic(topic, sizeof(topic), config.nodeId,

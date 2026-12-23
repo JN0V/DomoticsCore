@@ -297,7 +297,10 @@ out it is sent once more, and attributes held while the broker is down are named
 by the discovery of the next connection. Later publishes do not send the
 document again, and an entity that never publishes attributes keeps a document
 without the key. A publish that is refused (over the event field, no heap)
-announces nothing.
+announces nothing. A document that the generated topic alone takes over the
+event field is sent without it, with a warning, so the entity stays announced
+(Home Assistant then shows no attributes for it); a topic set by hand is never
+left out.
 
 ### Holding a state through an outage
 
