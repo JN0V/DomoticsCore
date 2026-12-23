@@ -28,6 +28,7 @@ void tearDown(void) {
     // (TEST-4). Nothing in this suite reads HAL mode today; reset anyway so a
     // future assertion cannot pass or fail on the previous test's state.
     HAL::WiFiImpl::resetWifiStateForTest();
+    HAL::Platform::resetMillisForTest();   // the rescue AP test drives the clock
 }
 
 // A Core with Storage and WiFi up, ready to be written to and read back.
@@ -213,6 +214,68 @@ void test_an_empty_stored_ap_ssid_gets_the_registration_name(void) {
     loadWifiConfig(f.core, config, f.wifi);
 
     TEST_ASSERT_EQUAL_STRING(defaultApSsid("Kitchen").c_str(), f.wifi->getConfig().apSSID.c_str());
+}
+
+// Opens after the delay, the AP named from the device name
+// Given a device "Kitchen" booted from Storage: SSID "Net", AP password
+//   "rescuepw1", enableAP off, no wifi_ap_ssid stored, and a rescue
+//   delay of 10 minutes (WifiConfig::rescueAPDelay, set on the component
+//   before the load and again after it, so it holds whichever way the
+//   loader carries it)
+// When its station has been disconnected for 10 minutes without a break
+// Then the AP it opens is named defaultApSsid("Kitchen").
+// Clauses:
+// - device name "Kitchen": SystemConfig.deviceName, no device_name stored
+// - no AP name stored, enableAP off: the keys absent / false
+// - not before the delay: no AP under that name at 9 min 55 s
+// - opened, with that name: the stub's AP is up, named
+//   defaultApSsid("Kitchen"), with a password, the radio in an AP mode.
+// Cheapest wrong change: open the rescue AP under the component's own
+//   "DomoticsCore-<MAC>" or an empty name -> the name assertion fails.
+void test_rescue_ap_takes_the_name_made_from_the_device_name(void) {
+    HAL::Platform::setMillisForTest(0);
+    HAL::WiFiImpl::setStartAPResultForTest(true);
+    Fixture f;
+    f.storage->putString("wifi_ssid", "Net");
+    f.storage->putString("wifi_pass", "pw");
+    f.storage->putBool("wifi_autocon", true);
+    f.storage->putBool("wifi_ap_en", false);
+    f.storage->putString("wifi_ap_pass", "rescuepw1");
+    // wifi_ap_ssid deliberately absent
+
+    Components::WifiConfig before = f.wifi->getConfig();
+    before.rescueAPDelay = 600000;
+    f.wifi->setConfig(before);
+
+    SystemConfig config = storageEnabled();
+    config.deviceName = "Kitchen";
+    loadAllConfigs(f.core, config, f.wifi);
+
+    Components::WifiConfig after = f.wifi->getConfig();
+    TEST_ASSERT_EQUAL_STRING("Net", after.ssid.c_str());
+    TEST_ASSERT_FALSE(after.enableAP);
+    after.rescueAPDelay = 600000;
+    f.wifi->setConfig(after);
+
+    const String expected = defaultApSsid("Kitchen");
+    const auto& st = HAL::WiFiImpl::stubWifiState();
+    HAL::WiFiImpl::setConnectedForTest(false);   // the network is absent
+
+    for (uint32_t t = 0; t < 600000 - 5000; t += 1000) {
+        HAL::Platform::advanceMillisForTest(1000);
+        f.core.loop();
+    }
+    TEST_ASSERT_FALSE_MESSAGE(st.apActive && st.apSSID == expected,
+                              "the rescue AP opened before the delay");
+
+    for (uint32_t t = 0; t < 25000; t += 1000) {
+        HAL::Platform::advanceMillisForTest(1000);
+        f.core.loop();
+    }
+    TEST_ASSERT_TRUE_MESSAGE(st.apActive, "no AP open after the delay");
+    TEST_ASSERT_EQUAL_STRING(expected.c_str(), st.apSSID.c_str());
+    TEST_ASSERT_FALSE(st.lastAPPasswordWasNull);
+    TEST_ASSERT_TRUE(f.wifi->isAPMode());
 }
 
 // Upper case, eight digits, from the upper word of a 64-bit id.
@@ -567,6 +630,7 @@ int main(int argc, char** argv) {
     RUN_TEST(test_ap_settings_are_restored);
     RUN_TEST(test_an_absent_ap_ssid_keeps_the_one_the_component_already_has);
     RUN_TEST(test_an_empty_stored_ap_ssid_gets_the_registration_name);
+    RUN_TEST(test_rescue_ap_takes_the_name_made_from_the_device_name);
     RUN_TEST(test_the_default_ap_ssid_reads_the_upper_word_of_a_64_bit_id);
     RUN_TEST(test_the_default_ap_ssid_reads_a_32_bit_id_whole);
     RUN_TEST(test_the_default_ap_ssid_fits_an_ssid);

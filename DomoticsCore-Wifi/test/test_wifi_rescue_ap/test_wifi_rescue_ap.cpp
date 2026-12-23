@@ -1,0 +1,441 @@
+// The rescue access point: a device whose configured WiFi network stays
+// lost opens its own password-protected access point after a delay, keeps
+// trying the network, and closes it when the network is back.
+//
+// Driven on the WiFi stub with the stub's clock (setMillisForTest is set
+// before any construction: NonBlockingDelay reads the clock when built).
+// The clock moves one second a loop(), so each "for N minutes" below is N
+// minutes of loop() calls, as on a device.
+//
+// The delay is read from WifiConfig::rescueAPDelay, in milliseconds like
+// the two timing fields beside it; 0 means off.
+//
+// "The rescue AP is up" is read where a phone would see it: the stub's AP
+// is running (startAP accepted it, no stopAP since) AND the radio's mode
+// carries an AP (AccessPoint or StationAndAP). Switching the mode to
+// Station alone closes the AP on a real ESP32, so either way of closing
+// it reads as closed here.
+
+#include <unity.h>
+#include <DomoticsCore/Core.h>
+#include <DomoticsCore/Logger.h>
+#include <DomoticsCore/Wifi.h>
+#include <DomoticsCore/WifiWebUI.h>
+
+#include <map>
+#include <memory>
+#include <vector>
+
+using namespace DomoticsCore;
+using namespace DomoticsCore::Components;
+using namespace DomoticsCore::Components::WebUI;
+
+using HAL::WiFiHAL::Mode;
+
+static constexpr uint32_t TEN_MINUTES = 600000;
+
+static Core* testCore = nullptr;
+static WifiComponent* wifiPtr = nullptr;
+static std::vector<WifiConfig> saves;
+static unsigned int warnings = 0;
+static LoggerCallbacks::CallbackId logId = 0;
+static bool logHooked = false;
+
+static void captureSave(const WifiConfig& cfg) { saves.push_back(cfg); }
+
+static void onLog(LogLevel level, const char*, const char*) {
+    if (level == LOG_LEVEL_WARN) ++warnings;
+}
+
+void setUp(void) {
+    HAL::Platform::setMillisForTest(0);
+    HAL::Platform::resetFreeHeapForTest();
+    HAL::Platform::resetRestartCountForTest();
+    HAL::WiFiImpl::resetWifiStateForTest();
+    HAL::WiFiImpl::setStartAPResultForTest(true);  // an AP asked for comes up
+    saves.clear();
+    warnings = 0;
+    logId = LoggerCallbacks::addCallback(onLog);
+    logHooked = true;
+}
+
+void tearDown(void) {
+    if (logHooked) {
+        LoggerCallbacks::removeCallback(logId);
+        logHooked = false;
+    }
+    if (testCore) {
+        testCore->shutdown();
+        delete testCore;
+        testCore = nullptr;
+    }
+    wifiPtr = nullptr;
+    HAL::WiFiImpl::resetWifiStateForTest();
+    HAL::WiFiImpl::resetScanForTest();
+    HAL::Platform::resetMillisForTest();
+    HAL::Platform::resetFreeHeapForTest();
+    HAL::Platform::resetRestartCountForTest();
+}
+
+// A device with SSID "Net"/"pw", the AP set up on it ("Rescue" and its
+// password), enableAP off, and the given rescue delay. The save callback is
+// the one System wires to storage. On return the deferred mode update has
+// run: station mode, nothing connected, t = 1 s.
+static void buildDevice(uint32_t rescueDelay, const String& apPassword,
+                        bool enableAP = false, const String& apSSID = "Rescue") {
+    testCore = new Core();
+    auto wifi = std::make_unique<WifiComponent>("Net", "pw");
+    WifiConfig cfg = wifi->getConfig();
+    cfg.ssid = "Net";
+    cfg.password = "pw";
+    cfg.autoConnect = true;
+    cfg.enableAP = enableAP;
+    cfg.apSSID = apSSID;
+    cfg.apPassword = apPassword;
+    cfg.rescueAPDelay = rescueDelay;
+    wifi->setConfig(cfg);
+    wifi->setConfigSaveCallback(captureSave);
+    wifiPtr = wifi.get();
+    testCore->addComponent(std::move(wifi));
+    testCore->begin();
+    HAL::Platform::advanceMillisForTest(1000);
+    testCore->loop();
+}
+
+static void runFor(uint32_t ms) {
+    for (uint32_t t = 0; t < ms; t += 1000) {
+        HAL::Platform::advanceMillisForTest(1000);
+        testCore->loop();
+    }
+}
+
+static bool apUp() {
+    return HAL::WiFiImpl::stubWifiState().apActive && wifiPtr->isAPMode();
+}
+
+// The station joins its network, then loses it: on return the outage
+// starts now.
+static void connectThenLose() {
+    HAL::WiFiImpl::setConnectedForTest(true);
+    runFor(3000);
+    TEST_ASSERT_TRUE(wifiPtr->isSTAConnected());
+    HAL::WiFiImpl::setConnectedForTest(false);
+}
+
+// Opens the rescue AP for the default device (delay 10 min) and checks it.
+static void openRescue() {
+    buildDevice(TEN_MINUTES, "rescuepw1");
+    connectThenLose();
+    runFor(TEN_MINUTES + 20000);
+    TEST_ASSERT_TRUE_MESSAGE(apUp(), "the rescue AP did not open after the delay");
+}
+
+static String post(WifiWebUI& page, const String& field, const String& value) {
+    std::map<String, String> params;
+    params["field"] = field;
+    params["value"] = value;
+    return page.handleWebUIRequest("wifi_settings", "/api/wifi", "POST", params);
+}
+
+// Opens after the delay
+// Given an ESP32 with an SSID, an AP password and a rescue delay of
+//   10 minutes (the native stub stands for it)
+// When its station has been disconnected for 10 minutes without a break
+// Then it opens the AP already set up on it, with its name and password.
+// Clauses:
+// - not before the delay: no startAP and no AP through 9 min 55 s of outage
+// - after the delay: the AP is up by 10 min 20 s (one attempt's 15 s
+//   timeout of slack)
+// - which AP: the name "Rescue" set up on it
+// - its password: startAP given a password, never an open network
+// - the WebUI answering on it: the AP is up in the radio's mode; the page
+//   itself is served on every interface and is checked on a board.
+// Cheapest wrong change: open the AP at once on loss -> the first
+// assertion fails.
+void test_rescue_opens_after_the_delay(void) {
+    buildDevice(TEN_MINUTES, "rescuepw1");
+    connectThenLose();
+    const auto& st = HAL::WiFiImpl::stubWifiState();
+    const unsigned startBefore = st.startAPCalls;
+
+    runFor(TEN_MINUTES - 5000);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(startBefore, st.startAPCalls, "AP opened before the delay");
+    TEST_ASSERT_FALSE(apUp());
+
+    runFor(25000);
+    TEST_ASSERT_TRUE_MESSAGE(apUp(), "the rescue AP did not open after the delay");
+    TEST_ASSERT_EQUAL_STRING("Rescue", st.apSSID.c_str());
+    TEST_ASSERT_FALSE_MESSAGE(st.lastAPPasswordWasNull, "the rescue AP was opened without its password");
+    TEST_ASSERT_EQUAL_UINT(0, HAL::Platform::restartCountForTest);
+}
+
+// Short outage
+// Given the same device
+// When the network comes back before the delay
+// Then no AP is opened, and the next outage starts a new count.
+// Clauses:
+// - back before the delay: 5 min out, back, then 6 min 40 s out (11 min 40 s
+//   in all): no startAP, no AP -> an outage clock not reset on return fails
+// - new count: the second outage still opens the AP once it alone lasts
+//   the delay -> a change that simply never opens fails.
+void test_short_outage_opens_nothing_and_restarts_the_count(void) {
+    buildDevice(TEN_MINUTES, "rescuepw1");
+    connectThenLose();
+    const auto& st = HAL::WiFiImpl::stubWifiState();
+    const unsigned startBefore = st.startAPCalls;
+
+    runFor(300000);                         // 5 minutes out
+    HAL::WiFiImpl::setConnectedForTest(true);
+    runFor(30000);                          // back, before the delay
+    TEST_ASSERT_TRUE(wifiPtr->isSTAConnected());
+    HAL::WiFiImpl::setConnectedForTest(false);
+    runFor(400000);                         // 6 min 40 s out again
+
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(startBefore, st.startAPCalls, "AP opened though no outage lasted the delay");
+    TEST_ASSERT_FALSE(apUp());
+
+    runFor(225000);                         // this outage alone: 10 min 25 s
+    TEST_ASSERT_TRUE_MESSAGE(apUp(), "the next outage did not open the AP after its own delay");
+}
+
+// Never connected since boot
+// Given the same device booted with its network absent
+// When the delay has passed
+// Then the AP opens as well.
+// Clauses:
+// - never connected: the stub's network is absent from boot on
+// - not before the delay: no startAP through 9 min 55 s
+// - after: the AP "Rescue" is up by 10 min 20 s.
+// Cheapest wrong change: count only from a lost connection -> never opens.
+void test_rescue_opens_when_never_connected_since_boot(void) {
+    buildDevice(TEN_MINUTES, "rescuepw1");
+    const auto& st = HAL::WiFiImpl::stubWifiState();
+    const unsigned startBefore = st.startAPCalls;
+
+    runFor(TEN_MINUTES - 5000);
+    TEST_ASSERT_EQUAL_UINT(startBefore, st.startAPCalls);
+
+    runFor(25000);
+    TEST_ASSERT_TRUE_MESSAGE(apUp(), "the rescue AP did not open for a device never connected");
+    TEST_ASSERT_EQUAL_STRING("Rescue", st.apSSID.c_str());
+    TEST_ASSERT_FALSE(st.lastAPPasswordWasNull);
+}
+
+// Keeps trying
+// Given the rescue AP is open and nobody is connected to it
+// When the configured network returns
+// Then the station reconnects without a reboot and the rescue AP closes.
+// Clauses:
+// - keeps trying: while the AP is open, connect() is called again for "Net"
+// - nobody on it: AP station count 0
+// - reconnects: the station is connected and its mode is Station
+// - without a reboot: restart count 0
+// - closes: the AP is no longer up.
+// Cheapest wrong change: stop the station while the AP is open -> no
+// connect() call.
+void test_rescue_keeps_trying_and_closes_when_the_network_returns(void) {
+    openRescue();
+    const auto& st = HAL::WiFiImpl::stubWifiState();
+    HAL::WiFiImpl::setAPStationCountForTest(0);
+    const unsigned connectBefore = st.connectCalls;
+
+    runFor(60000);
+    TEST_ASSERT_GREATER_THAN_UINT_MESSAGE(connectBefore, st.connectCalls,
+                                          "no connection attempt while the rescue AP is open");
+    TEST_ASSERT_EQUAL_STRING("Net", st.lastConnectSSID.c_str());
+
+    HAL::WiFiImpl::setConnectedForTest(true);
+    runFor(30000);
+    TEST_ASSERT_FALSE_MESSAGE(apUp(), "the rescue AP stayed open with the network back");
+    TEST_ASSERT_TRUE(wifiPtr->isSTAConnected());
+    TEST_ASSERT_EQUAL_INT((int)Mode::Station, (int)HAL::WiFiHAL::getMode());
+    TEST_ASSERT_EQUAL_UINT(0, HAL::Platform::restartCountForTest);
+}
+
+// Person at work
+// Given a phone is connected to the rescue AP
+// When a reconnection attempt is due
+// Then it does not cut the phone off while the settings are being edited.
+// Clauses:
+// - a phone on it: AP station count 1
+// - attempts due: 5 minutes pass, many reconnect intervals
+// - not cut off: at every second the AP is up, and no stopAP, no new
+//   startAP (a restart drops the phone too), no reboot.
+// Cheapest wrong change: switch to Station for each attempt -> fails at
+// the first one.
+void test_rescue_does_not_cut_off_a_connected_phone(void) {
+    openRescue();
+    const auto& st = HAL::WiFiImpl::stubWifiState();
+    HAL::WiFiImpl::setAPStationCountForTest(1);
+    const unsigned stopBefore = st.stopAPCalls;
+    const unsigned startBefore = st.startAPCalls;
+
+    for (int s = 0; s < 300; ++s) {
+        HAL::Platform::advanceMillisForTest(1000);
+        testCore->loop();
+        TEST_ASSERT_TRUE_MESSAGE(apUp(), "the phone was cut off the rescue AP");
+    }
+    TEST_ASSERT_EQUAL_UINT(stopBefore, st.stopAPCalls);
+    TEST_ASSERT_EQUAL_UINT(startBefore, st.startAPCalls);
+    TEST_ASSERT_EQUAL_UINT(0, HAL::Platform::restartCountForTest);
+}
+
+// New settings
+// Given a person saves new WiFi credentials through the rescue AP
+// When the station connects with them
+// Then they are stored and the rescue AP closes.
+// Clauses:
+// - through the rescue AP: the WiFi page's settings card, posted while
+//   the rescue AP is open
+// - connects with them: connect() given "NewNet" / "newpass12"
+// - stored: the last save holds "NewNet", "newpass12", autoConnect on
+// - closes: the AP is no longer up once the station is connected.
+void test_new_settings_are_stored_and_the_rescue_ap_closes(void) {
+    openRescue();
+    const auto& st = HAL::WiFiImpl::stubWifiState();
+    WifiWebUI page(wifiPtr);
+
+    post(page, "ssid", "NewNet");
+    post(page, "sta_password", "newpass12");
+    String r = post(page, "wifi_enabled", "true");
+    TEST_ASSERT_TRUE_MESSAGE(r.indexOf("\"success\":true") >= 0, r.c_str());
+
+    runFor(40000);
+    TEST_ASSERT_EQUAL_STRING("NewNet", st.lastConnectSSID.c_str());
+    TEST_ASSERT_EQUAL_STRING("newpass12", st.lastConnectPassword.c_str());
+
+    HAL::WiFiImpl::setConnectedForTest(true);
+    runFor(30000);
+    TEST_ASSERT_TRUE(wifiPtr->isSTAConnected());
+    TEST_ASSERT_FALSE_MESSAGE(apUp(), "the rescue AP stayed open after connecting with the new settings");
+    TEST_ASSERT_TRUE_MESSAGE(!saves.empty(), "the new settings were not stored");
+    TEST_ASSERT_EQUAL_STRING("NewNet", saves.back().ssid.c_str());
+    TEST_ASSERT_EQUAL_STRING("newpass12", saves.back().password.c_str());
+    TEST_ASSERT_TRUE(saves.back().autoConnect);
+}
+
+// Nothing stored by the outage
+// Given the rescue AP has opened
+// When the device reboots
+// Then the stored SSID, password, autoConnect and enableAP are what they
+//   were before the outage.
+// Clauses:
+// - opened: the AP is up (setup), then stays 5 more minutes
+// - stored: every save the component made (the storage System wires to
+//   it) holds "Net", "pw", autoConnect on, enableAP off; none made is
+//   fine. What a reboot reads is what was saved.
+// Cheapest wrong change: open the rescue AP by saving enableAP on ->
+//   the enableAP assertion fails.
+void test_the_outage_stores_nothing(void) {
+    openRescue();
+    runFor(300000);
+
+    for (const auto& cfg : saves) {
+        TEST_ASSERT_EQUAL_STRING("Net", cfg.ssid.c_str());
+        TEST_ASSERT_EQUAL_STRING("pw", cfg.password.c_str());
+        TEST_ASSERT_TRUE_MESSAGE(cfg.autoConnect, "the outage stored autoConnect off");
+        TEST_ASSERT_FALSE_MESSAGE(cfg.enableAP, "the outage stored enableAP on");
+    }
+}
+
+// Never an open network (no AP password; one shorter than 8 characters)
+// Given a rescue delay and the given AP password
+// When the delay passes
+// Then no AP opens and one warning is logged.
+// Clauses:
+// - no AP: no startAP at all and no AP through 20 minutes of outage
+// - one warning: exactly one warning logged from the configuration on,
+//   through twice the delay -> none, or one each attempt, fails.
+static void checkNoOpenNetwork(const String& apPassword) {
+    buildDevice(TEN_MINUTES, apPassword);
+    const auto& st = HAL::WiFiImpl::stubWifiState();
+    const unsigned startBefore = st.startAPCalls;
+
+    runFor(2 * TEN_MINUTES);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(startBefore, st.startAPCalls, "a rescue AP was opened without a valid password");
+    TEST_ASSERT_FALSE(apUp());
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(1, warnings, "expected exactly one warning");
+}
+
+void test_no_rescue_ap_without_a_password(void) {
+    checkNoOpenNetwork("");
+}
+
+void test_no_rescue_ap_with_a_password_under_8_characters(void) {
+    checkNoOpenNetwork("short77");
+}
+
+// Existing devices unchanged
+// Given a device updated without any new setting
+// When its network is lost
+// Then it behaves as today: the rescue delay is 0, which means off.
+// Clauses:
+// - no new setting: WifiConfig's default and a fresh component read 0
+// - off: an AP name and password set up, 20 minutes of outage, no startAP
+//   and no AP, and it keeps trying "Net" as today.
+void test_rescue_delay_defaults_to_off(void) {
+    WifiConfig fresh;
+    TEST_ASSERT_EQUAL_UINT32(0, fresh.rescueAPDelay);
+    {
+        WifiComponent standalone("Net", "pw");
+        TEST_ASSERT_EQUAL_UINT32(0, standalone.getConfig().rescueAPDelay);
+    }
+
+    buildDevice(0, "rescuepw1");
+    connectThenLose();
+    const auto& st = HAL::WiFiImpl::stubWifiState();
+    const unsigned startBefore = st.startAPCalls;
+    const unsigned connectBefore = st.connectCalls;
+
+    runFor(2 * TEN_MINUTES);
+    TEST_ASSERT_EQUAL_UINT(startBefore, st.startAPCalls);
+    TEST_ASSERT_FALSE(apUp());
+    TEST_ASSERT_GREATER_THAN_UINT(connectBefore, st.connectCalls);
+    TEST_ASSERT_EQUAL_STRING("Net", st.lastConnectSSID.c_str());
+}
+
+// Permanent access point unchanged
+// Given enableAP is on (with a rescue delay set)
+// When the station is lost, past the delay, and comes back
+// Then that AP stays as it is, and the rescue logic does not close it.
+// Clauses:
+// - stays as it is: no stopAP, no startAP, still "PermAP" in StationAndAP
+//   through 11 minutes of outage
+// - not closed by the rescue logic: still up after the station is back.
+void test_permanent_ap_is_left_as_it_is(void) {
+    buildDevice(TEN_MINUTES, "permpw123", true, "PermAP");
+    const auto& st = HAL::WiFiImpl::stubWifiState();
+    TEST_ASSERT_TRUE(apUp());
+    connectThenLose();
+    const unsigned stopBefore = st.stopAPCalls;
+    const unsigned startBefore = st.startAPCalls;
+
+    runFor(TEN_MINUTES + 60000);
+    TEST_ASSERT_EQUAL_UINT(stopBefore, st.stopAPCalls);
+    TEST_ASSERT_EQUAL_UINT(startBefore, st.startAPCalls);
+    TEST_ASSERT_TRUE(apUp());
+    TEST_ASSERT_EQUAL_STRING("PermAP", st.apSSID.c_str());
+
+    HAL::WiFiImpl::setConnectedForTest(true);
+    runFor(30000);
+    TEST_ASSERT_TRUE_MESSAGE(apUp(), "the permanent AP was closed when the station came back");
+    TEST_ASSERT_EQUAL_UINT(stopBefore, st.stopAPCalls);
+    TEST_ASSERT_EQUAL_INT((int)Mode::StationAndAP, (int)HAL::WiFiHAL::getMode());
+    TEST_ASSERT_EQUAL_STRING("PermAP", st.apSSID.c_str());
+}
+
+int main(int, char**) {
+    UNITY_BEGIN();
+    RUN_TEST(test_rescue_opens_after_the_delay);
+    RUN_TEST(test_short_outage_opens_nothing_and_restarts_the_count);
+    RUN_TEST(test_rescue_opens_when_never_connected_since_boot);
+    RUN_TEST(test_rescue_keeps_trying_and_closes_when_the_network_returns);
+    RUN_TEST(test_rescue_does_not_cut_off_a_connected_phone);
+    RUN_TEST(test_new_settings_are_stored_and_the_rescue_ap_closes);
+    RUN_TEST(test_the_outage_stores_nothing);
+    RUN_TEST(test_no_rescue_ap_without_a_password);
+    RUN_TEST(test_no_rescue_ap_with_a_password_under_8_characters);
+    RUN_TEST(test_rescue_delay_defaults_to_off);
+    RUN_TEST(test_permanent_ap_is_left_as_it_is);
+    return UNITY_END();
+}
