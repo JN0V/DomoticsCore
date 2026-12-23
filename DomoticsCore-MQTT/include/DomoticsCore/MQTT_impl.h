@@ -110,8 +110,8 @@ inline ComponentStatus MQTTComponent::begin() {
 // state and say so, so a subscriber's view of the link matches the component's.
 // Only the current state stays replayable: the opposite sticky event is cleared.
 inline void MQTTComponent::emitLinkState(bool up) {
-    if (__dc_eventBus) {
-        __dc_eventBus->clearSticky(up ? MQTTEvents::EVENT_DISCONNECTED : MQTTEvents::EVENT_CONNECTED);
+    if (dc_eventBus) {
+        dc_eventBus->clearSticky(up ? MQTTEvents::EVENT_DISCONNECTED : MQTTEvents::EVENT_CONNECTED);
     }
     lossUnseen_ = !up;
     emit(up ? MQTTEvents::EVENT_CONNECTED : MQTTEvents::EVENT_DISCONNECTED, true, true);
@@ -121,8 +121,8 @@ inline void MQTTComponent::emitLinkState(bool up) {
 // full queue evicted the mqtt/disconnected before it was dispatched, publish it
 // again once nothing of it is left queued. Our own listener marks it delivered.
 inline void MQTTComponent::resendLostAnnouncement() {
-    if (!lossUnseen_ || state != MQTTState::Disconnected || !__dc_eventBus) return;
-    if (__dc_eventBus->hasPending(String(MQTTEvents::EVENT_DISCONNECTED))) return;
+    if (!lossUnseen_ || state != MQTTState::Disconnected || !dc_eventBus) return;
+    if (dc_eventBus->hasPending(String(MQTTEvents::EVENT_DISCONNECTED))) return;
     emitLinkState(false);
 }
 
