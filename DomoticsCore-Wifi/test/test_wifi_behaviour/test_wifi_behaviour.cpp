@@ -608,8 +608,8 @@ void test_stale_config_wifi_enabled_without_ssid_is_disabled(void) {  // A4
 // Status text (LO-10): getConnectionStatus() -> getConnectionStatusString() switches on the core's
 // named WL_* constants. Natively the stub mirrors the ESP32 numbering, so this
 // pins the ESP32 texts, 6 = "Disconnected", and the unnamed-value fallback.
-// The ESP8266 numbering (6 = wrong password, 7 = disconnected) needs the
-// ESP8266 core and is checked on a board.
+// The ESP8266 numbering (6 = wrong password, 7 = disconnected) is pinned by
+// test/test_wifi_status_esp8266, a project built with the stub's ESP8266 flag.
 // ============================================================================
 
 void test_status_string_names_each_core_constant(void) {

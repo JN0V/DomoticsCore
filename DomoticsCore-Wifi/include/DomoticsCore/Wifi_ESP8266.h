@@ -10,6 +10,10 @@
 
 #include <ESP8266WiFi.h>
 
+// ESP8266 core 3.x defines WL_WRONG_PASSWORD (6, with WL_DISCONNECTED at 7);
+// getConnectionStatusString() names it only where this is set.
+#define DOMOTICS_WIFI_HAS_WRONG_PASSWORD 1
+
 namespace DomoticsCore {
 namespace HAL {
 namespace WiFiImpl {
