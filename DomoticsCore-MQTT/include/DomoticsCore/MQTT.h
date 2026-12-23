@@ -220,6 +220,14 @@ public:
      * @brief Disconnect from MQTT broker
      */
     void disconnect();
+
+    /**
+     * @brief Leave the broker and stay off until enabled again
+     * Clears config.enabled and leaves the Connected state even when the
+     * broker has already dropped the link and loop() has not noticed it yet,
+     * so neither setConfig() nor the reconnection in loop() brings it back.
+     */
+    void switchOff();
     
     /**
      * @brief Reset reconnection and enable auto-retry

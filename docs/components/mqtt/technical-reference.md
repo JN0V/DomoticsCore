@@ -74,7 +74,7 @@ ComponentStatus shutdown() override;
 
 - If `config.broker` is empty, returns immediately — after announcing the loss, if the component was still `Connected`. Clearing the broker at runtime abandons a live session, and nothing further down would ever report it.
 - If connected: calls `mqttClient->loop()`, updates statistics, and processes the offline message queue.
-- Otherwise, if the state was still `Connected`, the link went away without `disconnect()` having been called: the state moves to `Disconnected`, a `Connection lost` warning is logged and `mqtt/disconnected` is emitted. This is the only place an involuntary loss is noticed, and it happens before any reconnection attempt — so a reconnection's `mqtt/connected` always arrives after the `mqtt/disconnected` for the loss that preceded it.
+- Otherwise, if the state was still `Connected`, the link went away without `disconnect()` having been called: the state moves to `Disconnected`, a `Connection lost` warning is logged and `mqtt/disconnected` is emitted. This is the only place an involuntary loss is noticed (but for `switchOff()`, below), and it happens before any reconnection attempt — so a reconnection's `mqtt/connected` always arrives after the `mqtt/disconnected` for the loss that preceded it.
 - If `config.enabled && config.autoReconnect`: calls `handleReconnection()`.
 
 **`shutdown()`**: Disconnects from the broker if connected.
@@ -94,6 +94,16 @@ void disconnect();
 Disconnects from broker, transitions to `Disconnected`, emits `mqtt/disconnected`. This is the
 deliberate disconnection only; a link the broker or the network drops is noticed by `loop()`,
 which makes the same transition and emits the same event before attempting to reconnect.
+
+```cpp
+void switchOff();
+```
+
+Leaves the broker and clears `config.enabled`, so neither `setConfig()` nor the reconnection in
+`loop()` brings the device back. Unlike `disconnect()`, it also covers a link the broker has
+already dropped before `loop()` noticed it: the loss is announced there (`Connection lost`,
+`mqtt/disconnected`) and the state moves to `Disconnected`. The settings page's "Enabled" switch
+calls it when switched off.
 
 ```cpp
 void resetReconnect();
@@ -281,7 +291,7 @@ enum class MQTTState {
 | Disconnected | Connecting | `connect()` called (WiFi available, broker configured) |
 | Connecting | Connected | Broker sends CONNACK success |
 | Connecting | Error | Connection timeout or broker rejection |
-| Connected | Disconnected | `disconnect()` called, or `loop()` finds the link gone — a broker or network drop, or a broker cleared at runtime |
+| Connected | Disconnected | `disconnect()` or `switchOff()` called, or `loop()` finds the link gone — a broker or network drop, or a broker cleared at runtime |
 | Error | Connecting | Reconnection timer fires (if `autoReconnect = true`) |
 | Error | Disconnected | `autoReconnect` disabled or component shutdown |
 
@@ -461,7 +471,7 @@ if (webui && mqtt) {
 - **Location**: Settings tab
 - **API endpoint**: `/api/mqtt/settings`
 - **Editable fields**: `enabled`, `broker`, `port`, `username`, `password`, `client_id`, `use_tls`, `lwt_enabled`, `lwt_topic`, `lwt_message`
-- **POST handling**: Updates config field-by-field; calls `setConfig()`, optionally invokes `onConfigSaved` callback. Toggling `enabled` triggers `connect()` or `disconnect()`.
+- **POST handling**: Updates config field-by-field; calls `setConfig()`, optionally invokes `onConfigSaved` callback. Toggling `enabled` triggers `connect()` or `switchOff()`.
 - **Persistence**: the save callback receives the configuration the component applied (`getConfig()` after `setConfig()`), so a generated client id or a will topic that followed a new id is what gets stored.
 - **TLS**: `use_tls` switches the transport. The CA comes with the firmware (`MQTTConfig::caCert`), so turning TLS on without one answers `TLS needs a CA certificate in the firmware` and stores nothing; turning it off is always accepted.
 - **Refusals**: `port` is digits only and inside 1..65535 — anything else answers `Invalid port` and stores nothing. A field not in the list above answers `Unknown field` and stores nothing, invoking neither `setConfig()` nor the persistence callback. When a HomeAssistant component was given `availabilityTopic` by the application, the will follows that topic, so a `lwt_topic` edit answers `The Last Will topic is set in the application's code (the HomeAssistant availability topic): it cannot be changed from this page` and stores nothing — also while Home Assistant is off; the topic changes in the application's code. With `availabilityTopic` left empty, HomeAssistant adopts the will's topic, so the edit is saved and the discovery documents follow it at the next connection. An empty `password` means "leave the stored one alone"; an empty `username` clears it.
