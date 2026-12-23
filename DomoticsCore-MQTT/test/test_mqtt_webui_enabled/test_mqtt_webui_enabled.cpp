@@ -181,10 +181,58 @@ void test_a_configuration_reloaded_while_connected_keeps_the_session() {
                                      "the session was dropped and opened again");
 }
 
+// switched off just after the broker left
+// Given a device whose broker has just dropped the connection, no loop run
+// since,
+// When "Enabled" is switched off in the web page,
+// Then the device is still disconnected 20 seconds later, And the running
+// configuration says disabled.
+//
+// Clauses:
+// - the broker has just dropped the connection (Given): the stub client is
+//   disconnected under the component, which is never told; isConnected()
+//   is asserted false before the post, so the drop really happened.
+// - no loop run since (Given): the page handler is called right after the
+//   drop, before any loop(), so the component still believes it is
+//   connected.
+// - switched off in the page (When): enabled=false posted through the
+//   page's provider, its success asserted.
+// - still disconnected 20 s later (Then): 20 ticks of 1 s on the stub
+//   clock, each followed by loop(), isConnected() false after every one
+//   (a reconnect then a drop is refused too); the reconnect delay is 1 s,
+//   so automatic reconnection would have run many times.
+// - the running configuration says disabled (Then): getConfig().enabled
+//   false after the 20 s.
+// Cheapest wrong change: only clear enabled when disconnect() actually
+// closed a live link. Here the link is already down, setConfig() keeps
+// enabled=true, and loop() reconnects within the first seconds.
+void test_switching_enabled_off_just_after_the_broker_left_keeps_the_device_off() {
+    ConnectedDevice d;
+
+    auto* client = d.mqtt.getClientForTest();
+    TEST_ASSERT_NOT_NULL_MESSAGE(client, "nothing to drop: the fixture never built a client");
+    client->disconnect();
+    TEST_ASSERT_FALSE_MESSAGE(d.mqtt.isConnected(), "the broker's drop did not take the link down");
+
+    TEST_ASSERT_TRUE(succeeded(d.postEnabled("false")));
+
+    for (int second = 1; second <= 20; ++second) {
+        d.tick();
+        char msg[96];
+        snprintf(msg, sizeof(msg),
+                 "reconnected on its own %d s after MQTT was switched off after a drop", second);
+        TEST_ASSERT_FALSE_MESSAGE(d.mqtt.isConnected(), msg);
+    }
+
+    TEST_ASSERT_FALSE_MESSAGE(d.mqtt.getConfig().enabled,
+                              "20 s after switching MQTT off after a drop, the running configuration says enabled");
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_switching_enabled_off_in_the_page_keeps_the_device_off_the_broker);
     RUN_TEST(test_switching_enabled_back_on_in_the_page_reconnects);
     RUN_TEST(test_a_configuration_reloaded_while_connected_keeps_the_session);
+    RUN_TEST(test_switching_enabled_off_just_after_the_broker_left_keeps_the_device_off);
     return UNITY_END();
 }
