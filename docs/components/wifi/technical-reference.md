@@ -515,6 +515,7 @@ enum class Mode   { Off, Station, AccessPoint, StationAndAP };
 - All functions are no-ops.
 - `isConnected()` returns the `stubbedConnected` flag, controllable via `setConnectedForTest(bool)`.
 - `startAP()` always returns `false`.
+- Defines the `WL_*` raw status constants `getConnectionStatus()` switches on, in the ESP32 numbering (`WL_DISCONNECTED = 6`); built with `-DDOMOTICS_WIFI_STUB_ESP8266_STATUS`, in the ESP8266 core 3.1.2 one (`WL_WRONG_PASSWORD = 6`, `WL_DISCONNECTED = 7`). `getRawStatus()` returns what `setRawStatusForTest(uint8_t)` set.
 - Used for unit testing the component logic without hardware.
 
 ---

@@ -605,6 +605,46 @@ void test_stale_config_wifi_enabled_without_ssid_is_disabled(void) {  // A4
 }
 
 // ============================================================================
+// Status text (LO-10): getConnectionStatus() -> getConnectionStatusString() switches on the core's
+// named WL_* constants. Natively the stub mirrors the ESP32 numbering, so this
+// pins the ESP32 texts, 6 = "Disconnected", and the unnamed-value fallback.
+// The ESP8266 numbering (6 = wrong password, 7 = disconnected) is pinned by
+// test/test_wifi_status_esp8266, a project built with the stub's ESP8266 flag.
+// ============================================================================
+
+void test_status_string_names_each_core_constant(void) {
+    WifiComponent wifi;
+    const struct { uint8_t raw; const char* text; } cases[] = {
+        {WL_IDLE_STATUS, "Idle"},
+        {WL_NO_SSID_AVAIL, "SSID not available"},
+        {WL_SCAN_COMPLETED, "Scan completed"},
+        {WL_CONNECTED, "Connected"},
+        {WL_CONNECT_FAILED, "Connection failed"},
+        {WL_CONNECTION_LOST, "Connection lost"},
+        {WL_DISCONNECTED, "Disconnected"},
+    };
+    for (const auto& c : cases) {
+        HAL::WiFiImpl::setRawStatusForTest(c.raw);
+        TEST_ASSERT_EQUAL_STRING(c.text, wifi.getConnectionStatus().c_str());
+    }
+    // The ESP32 numbering, by number: unchanged from the old numeric switch.
+    const char* byNumber[] = {"Idle", "SSID not available", "Scan completed", "Connected",
+                              "Connection failed", "Connection lost", "Disconnected"};
+    for (uint8_t raw = 0; raw <= 6; ++raw) {
+        HAL::WiFiImpl::setRawStatusForTest(raw);
+        TEST_ASSERT_EQUAL_STRING(byNumber[raw], wifi.getConnectionStatus().c_str());
+    }
+}
+
+void test_status_string_unnamed_value_is_unknown(void) {
+    WifiComponent wifi;
+    HAL::WiFiImpl::setRawStatusForTest(WL_NO_SHIELD);
+    TEST_ASSERT_EQUAL_STRING("Unknown (255)", wifi.getConnectionStatus().c_str());
+    HAL::WiFiImpl::setRawStatusForTest(7);
+    TEST_ASSERT_EQUAL_STRING("Unknown (7)", wifi.getConnectionStatus().c_str());
+}
+
+// ============================================================================
 // Runner
 // ============================================================================
 
@@ -639,6 +679,10 @@ int main(int argc, char** argv) {
     RUN_TEST(test_timing_fields_round_trip);
     RUN_TEST(test_configured_timeout_and_reconnect_interval_apply);
     RUN_TEST(test_zero_timing_fields_keep_the_defaults);
+
+    // Status text
+    RUN_TEST(test_status_string_names_each_core_constant);
+    RUN_TEST(test_status_string_unnamed_value_is_unknown);
 
     return UNITY_END();
 }

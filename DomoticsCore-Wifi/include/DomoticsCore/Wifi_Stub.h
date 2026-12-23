@@ -11,6 +11,38 @@
 #include <vector>
 #include <utility>
 
+// The cores' raw status constants, which getConnectionStatusString() switches
+// on. No WiFi library exists natively, so the stub defines them: by default in
+// the ESP32 core's numbering (WL_DISCONNECTED = 6), and with
+// -DDOMOTICS_WIFI_STUB_ESP8266_STATUS in the ESP8266 core 3.1.2 one
+// (WL_WRONG_PASSWORD = 6, WL_DISCONNECTED = 7), so a native build reads the
+// text an ESP8266 shows. setRawStatusForTest() takes these.
+#if DOMOTICS_WIFI_STUB_ESP8266_STATUS
+#define DOMOTICS_WIFI_HAS_WRONG_PASSWORD 1
+typedef enum {
+    WL_NO_SHIELD       = 255,
+    WL_IDLE_STATUS     = 0,
+    WL_NO_SSID_AVAIL   = 1,
+    WL_SCAN_COMPLETED  = 2,
+    WL_CONNECTED       = 3,
+    WL_CONNECT_FAILED  = 4,
+    WL_CONNECTION_LOST = 5,
+    WL_WRONG_PASSWORD  = 6,
+    WL_DISCONNECTED    = 7
+} wl_status_t;
+#else
+typedef enum {
+    WL_NO_SHIELD       = 255,
+    WL_IDLE_STATUS     = 0,
+    WL_NO_SSID_AVAIL   = 1,
+    WL_SCAN_COMPLETED  = 2,
+    WL_CONNECTED       = 3,
+    WL_CONNECT_FAILED  = 4,
+    WL_CONNECTION_LOST = 5,
+    WL_DISCONNECTED    = 6
+} wl_status_t;
+#endif
+
 namespace DomoticsCore {
 namespace HAL {
 namespace WiFiImpl {
