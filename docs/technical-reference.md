@@ -570,7 +570,7 @@ for (auto& s : sensors) {
 | `check_everything.sh` | Root | Full validation (build + test combined) |
 | `tools/local_ci.sh` | `tools/` | Local CI simulation (mirrors GitHub Actions pipeline) |
 | `tools/check_versions.py` | `tools/` | Validates version consistency across all components (and, given the Arduino copy as `--repo-root`, its `library.properties`) |
-| `tools/make_arduino_library.py` | `tools/` | Builds the Arduino IDE's copy of the library: one `src/`, the umbrella header `DomoticsCore.h`, the generated `WebUIAssets.h` |
+| `tools/make_arduino_library.py` | `tools/` | Builds the Arduino IDE's copy of the library: one `src/`, the umbrella header `DomoticsCore.h`, the generated `WebUIAssets.h`; run by hand: `python3 tools/make_arduino_library.py <output folder>` |
 
 ### CI/CD
 
@@ -582,7 +582,6 @@ GitHub Actions in `.github/workflows/`:
 | `test-github-install.yml` | Push/PR | Creates a test project, installs DomoticsCore from the current commit, and verifies compilation on ESP32; skipped on a PR that changes only docs |
 | `release-please.yml` | Push to main | Keeps the release pull request; on its merge, tags the commit and writes the GitHub releases, then calls `release.yml` |
 | `release.yml` | Called by `release-please.yml`, or by hand with a tag | Runs version check, publishes to PlatformIO Registry |
-| `arduino-library.yml` | Release `vX.Y.Z` published, by hand with a tag, or a PR touching its inputs | Builds the Arduino copy with `make_arduino_library.py`, checks it (`check_versions.py`, `arduino-lint`, `arduino-cli` on `CoreOnly` and `Minimal`), and at a release commits it to the branch `arduino-library` and attaches `DomoticsCore-vX.Y.Z-arduino.zip` to the release |
 
 A PR that changes only docs skips the builds and tests of `ci.yml`, `version-check.yml` and `test-github-install.yml`; their required checks still report, as skipped, and pass.
 
@@ -594,7 +593,8 @@ A PR that changes only docs skips the builds and tests of `ci.yml`, `version-che
 2. A person merges it: release-please tags the merged commit (`vX.Y.Z`, and `DomoticsCore-<Component>-vX.Y.Z` per component released) and writes the GitHub releases' notes
 3. `release.yml` runs `check_versions.py --check-tag` against that tag
 4. Publishes to PlatformIO Registry via `pio pkg publish`
-5. `arduino-library.yml` builds, checks and publishes the Arduino IDE's copy
+
+No workflow builds or publishes the Arduino IDE's copy yet (#150): build it by hand with `tools/make_arduino_library.py` (see Build Scripts).
 
 ---
 
