@@ -469,7 +469,15 @@ public:
         
         String payload;
         serializeJson(attributes, payload);
-        publishOrHold(entity, payload, true);
+        if (!publishOrHold(entity, payload, true)) return;
+        // Home Assistant reads attributes only from the topic a document names.
+        // The first ones published make the document name the generated topic:
+        // sent again now if it already went out, or at the next discovery if
+        // they are held. Once only — later publishes leave the document alone.
+        if (entity->attributesPublished) return;
+        entity->attributesPublished = true;
+        if (!entity->jsonAttributesTopic.isEmpty()) return;  // already named, by hand
+        if (mqttConnected && !discoveryWillReach(entity)) republishEntity(id);
     }
     
     // ========== Availability ==========
@@ -679,17 +687,27 @@ private:
     // allowed on the smaller heap, and a hold over it is refused aloud.
     static constexpr uint16_t MAX_HELD_BYTES = 2048;
 
-    // Publish now, or hold until the broker is back.
-    void publishOrHold(HAEntity* entity, const String& payload, bool attributes) {
+    // Publish now, or hold until the broker is back. False when refused.
+    bool publishOrHold(HAEntity* entity, const String& payload, bool attributes) {
         if (mqttConnected) {
             // This value is newer than anything the outage held for the same
             // topic, and the drain may not have reached that slot yet: leaving
             // it would republish the older one over this one, retained.
             dropHeldSlot(entity, attributes);
-            sendToBroker(entity, payload, attributes);
-            return;
+            return sendToBroker(entity, payload, attributes);
         }
-        holdForReconnect(entity, payload, attributes);
+        return holdForReconnect(entity, payload, attributes);
+    }
+
+    // Whether the discovery pass under way has yet to send this entity's
+    // document: it will be built then, so sending it now would send it twice.
+    bool discoveryWillReach(HAEntity* entity) {
+        HAL::Platform::LockGuard guard(storeLock);
+        if (!discoveryPending) return false;
+        for (size_t i = discoveryNext; i < entities.size(); i++) {
+            if (entities[i].get() == entity) return true;
+        }
+        return false;
     }
 
     void dropHeldSlot(HAEntity* entity, bool attributes) {
@@ -745,7 +763,7 @@ private:
         return 0;
     }
 
-    void holdForReconnect(HAEntity* entity, const String& payload, bool attributes) {
+    bool holdForReconnect(HAEntity* entity, const String& payload, bool attributes) {
         HAL::Platform::LockGuard guard(storeLock);
         // The event field is the ceiling at send time, so refuse it here too
         // rather than hold bytes that could never leave.
@@ -754,12 +772,12 @@ private:
                    entity->id.c_str(), (unsigned)payload.length(),
                    (unsigned)(MQTT_EVENT_PAYLOAD_SIZE - 1));
             stats.statesRefused++;
-            return;
+            return false;
         }
 
         if (!heldTopicFits(entity, attributes)) {
             stats.statesRefused++;
-            return;
+            return false;
         }
 
         // Against the budget, counting what this payload would replace rather
@@ -769,7 +787,7 @@ private:
             DLOG_W(LOG_HA, "Held payloads are at %u B of %u: dropping the one for '%s'",
                    (unsigned)heldBytes, (unsigned)MAX_HELD_BYTES, entity->id.c_str());
             stats.statesRefused++;
-            return;
+            return false;
         }
 
         // A String whose allocation fails invalidates to empty, and an empty
@@ -779,7 +797,7 @@ private:
         if (copy.length() != payload.length()) {
             DLOG_W(LOG_HA, "Out of memory holding a payload for '%s': dropped", entity->id.c_str());
             stats.statesRefused++;
-            return;
+            return false;
         }
         // One slot per entity and topic, overwritten: a state is
         // last-value-wins, so only the newest is worth sending when the link
@@ -790,13 +808,14 @@ private:
                 heldBytes -= static_cast<uint16_t>(held.payload.length());
                 held.payload = std::move(copy);
                 heldBytes += static_cast<uint16_t>(held.payload.length());
-                return;
+                return true;
             }
         }
         heldBytes += static_cast<uint16_t>(copy.length());
         pendingPublishes.push_back(PendingPublish{entity, std::move(copy), attributes});
         DLOG_D(LOG_HA, "MQTT down, holding %s for '%s'",
                attributes ? "attributes" : "state", entity->id.c_str());
+        return true;
     }
 
     /**
