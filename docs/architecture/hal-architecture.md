@@ -42,7 +42,20 @@ The actual pattern used in `Platform_HAL.h` (the root routing header):
 #endif
 ```
 
-Storage and Update HALs follow the same pattern, but some (e.g. `WebUI_HAL.h`) route on `ARDUINO_ARCH_*` macros instead. Example for a component HAL:
+Most component HAL files (`Filesystem_HAL.h`, `CoreLog_HAL.h`, `Testing/HeapTracker_HAL.h`, `Wifi_HAL.h`, `WiFiServer_HAL.h`, `NTP_HAL.h`, `Storage_HAL.h`, `Update_HAL.h`) route on `DOMOTICS_PLATFORM_ESP32` / `DOMOTICS_PLATFORM_ESP8266` like `Platform_HAL.h`. Two do not: `WebUI_HAL.h` and `MQTT_HAL.h` route on `defined(ARDUINO_ARCH_ESP32)`, then `defined(ARDUINO_ARCH_ESP8266) || defined(ESP8266)`, else the stub:
+
+```cpp
+// WebUI_HAL.h and MQTT_HAL.h (actual)
+#if defined(ARDUINO_ARCH_ESP32)
+    #include "WebUI_ESP32.h"        // MQTT_ESP32.h
+#elif defined(ARDUINO_ARCH_ESP8266) || defined(ESP8266)
+    #include "WebUI_ESP8266.h"      // MQTT_ESP8266.h
+#else
+    #include "WebUI_Stub.h"         // MQTT_Stub.h
+#endif
+```
+
+`WebUI/WebResponse_HAL.h` includes no platform file: it branches on `DOMOTICS_PLATFORM_ESP32` / `DOMOTICS_PLATFORM_ESP8266` inline. Example of a component HAL routing on the `DOMOTICS_PLATFORM_*` macros:
 
 ```cpp
 // Storage_HAL.h
@@ -65,7 +78,8 @@ Storage and Update HALs follow the same pattern, but some (e.g. `WebUI_HAL.h`) r
 Each `*_Platform.h` file MUST:
 
 1. **Be self-contained**: Include all necessary platform-specific headers
-2. **Follow the same namespace**: Platform-level functions use `DomoticsCore::Platform`, with `DomoticsCore::HAL` as a backward-compatible wrapper API
+2. **Follow the same namespace**: Platform-level functions live in `DomoticsCore::HAL::Platform`.
+   `Platform_HAL.h` also gives delegating functions directly in `DomoticsCore::HAL` (backward-compatible API)
 3. **Implement the same interface**: All platforms expose identical functions
 4. **Stay under 800 lines**: Per constitution file size limits
 5. **Use inline functions**: For header-only compatibility
@@ -96,9 +110,12 @@ Each `*_Platform.h` file MUST:
 |----------|-----------|----------|-------|---------|------|
 | `Platform_HAL.h` | Core | `DomoticsCore-Core/include/DomoticsCore/` | ✅ | ✅ | ✅ |
 | `Filesystem_HAL.h` | Core | `DomoticsCore-Core/include/DomoticsCore/` | ✅ | ✅ | ✅ |
+| `CoreLog_HAL.h` | Core | `DomoticsCore-Core/include/DomoticsCore/` | ✅ | ✅ | ✅ |
+| `Testing/HeapTracker_HAL.h` | Core (testing) | `DomoticsCore-Core/include/DomoticsCore/Testing/` | ✅ | ✅ | ✅ (`HeapTracker_Native.h`) |
 | `Wifi_HAL.h` | Wifi | `DomoticsCore-Wifi/include/DomoticsCore/` | ✅ | ✅ | ✅ |
 | `WiFiServer_HAL.h` | Wifi | `DomoticsCore-Wifi/include/DomoticsCore/` | ✅ | ✅ | ✅ |
 | `WebUI_HAL.h` | WebUI | `DomoticsCore-WebUI/include/DomoticsCore/` | ✅ | ✅ | ✅ |
+| `WebUI/WebResponse_HAL.h` | WebUI | `DomoticsCore-WebUI/include/DomoticsCore/WebUI/` | ✅ (inline) | ✅ (inline) | ✅ (inline) |
 | `MQTT_HAL.h` | MQTT | `DomoticsCore-MQTT/include/DomoticsCore/` | ✅ | ✅ | ✅ |
 | `NTP_HAL.h` | NTP | `DomoticsCore-NTP/include/DomoticsCore/` | ✅ | ✅ | ✅ |
 | `Storage_HAL.h` | Storage | `DomoticsCore-Storage/include/DomoticsCore/` | ✅ | ✅ | ✅ |
