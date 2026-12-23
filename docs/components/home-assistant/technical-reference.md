@@ -1,6 +1,7 @@
 <!-- workline
 sources: [DomoticsCore-HomeAssistant/include/DomoticsCore/HAAlarmControlPanel.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HABinarySensor.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HAButton.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HAEntity.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HAEvents.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HALight.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HASensor.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HASwitch.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HomeAssistant.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HomeAssistantWebUI.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT.h]
 checked: 113a4ce
+judged: 1fb33aa
 -->
 # DomoticsCore-HomeAssistant -- Technical Reference
 
@@ -126,7 +127,7 @@ HomeAssistantComponent(const HAConfig& config = HAConfig());
 
 Sets component metadata:
 - `name`: `"HomeAssistant"`
-- `version`: `"2.0.0"`
+- `version`: `"2.7.2"`
 - Auto-generates `availabilityTopic` if not provided, then reconciles it with the MQTT component's Last Will — see [Availability](#availability).
 
 ### IComponent Lifecycle
@@ -138,8 +139,8 @@ ComponentStatus shutdown() override;
 ```
 
 - **`begin()`** -- Subscribes to EventBus events: `mqtt/connected`, `mqtt/disconnected`, and `mqtt/message`. On MQTT connect, publishes availability and discovery. Called again after `shutdown()` (the WebUI's component switch) while MQTT is up, it republishes availability and discovery at once. Returns `ComponentStatus::Success`.
-- **`loop()`** -- No-op. All communication is event-driven via the EventBus.
-- **`shutdown()`** -- Publishes `"offline"` availability and removes all discovery payloads (empty retained messages). Drops its EventBus subscriptions, so a disabled component handles no command and a re-enable does not handle each command twice; while off it only follows `mqtt/connected` / `mqtt/disconnected` for the next `begin()`.
+- **`loop()`** -- While MQTT is connected, sends one pending discovery document per call, otherwise drains held states a few per call. Everything else is event-driven via the EventBus.
+- **`shutdown()`** -- While MQTT is connected, publishes `"offline"` availability and removes all discovery payloads (empty retained messages); over a dropped link it publishes nothing. Discards any held states. Drops its EventBus subscriptions, so a disabled component handles no command and a re-enable does not handle each command twice; while off it only follows `mqtt/connected` / `mqtt/disconnected` for the next `begin()`.
 
 ### Entity Management Methods
 
@@ -632,7 +633,7 @@ Trigger-only action (restart, calibrate, etc.).
 
 ### Discovery Fields Added
 
-Buttons build their own document, without `stat_t` or `val_tpl`:
+Buttons build the base document and then remove `stat_t` and `val_tpl`:
 
 - `name`, `uniq_id`, `icon`, `device_class`, `device`, `avty_t` (unless `useAvailability` is false)
 - `ent_cat` and `json_attr_t`, when set
@@ -756,7 +757,7 @@ bool handleCommand(const String& payload) override;
 
 Parses payloads in `"COMMAND"` or `"COMMAND CODE"` format. Trims whitespace. Stores the parsed command in `lastCommand` and the code in `lastCode`. Always returns `true` (alarm commands are always valid). Empty or whitespace-only payloads are accepted with a warning log.
 
-The `HomeAssistantComponent` reads `lastCommand` and `lastCode` to populate the `HACommandEvent.command` and `HACommandEvent.code` fields before emitting `ha/command`.
+The panel overrides `describeCommand()`, which copies `lastCommand` and `lastCode` into the `HACommandEvent.command` and `HACommandEvent.code` fields; `HomeAssistantComponent` calls it before emitting `ha/command`.
 
 ---
 
@@ -838,6 +839,7 @@ struct HAStatistics {
     uint32_t discoveryCount = 0;    // Discovery passes requested
     uint32_t discoveryRefused = 0;  // Configs never handed to MQTT: over the event field
     uint32_t stateUpdates = 0;      // Total state messages sent
+    uint32_t statesRefused = 0;     // States and attributes never held: over the event field, or no heap
     uint32_t commandsReceived = 0;  // Total commands received from HA
 };
 ```
@@ -1119,7 +1121,7 @@ Two configurations cannot be reconciled and are reported in the log instead of b
 What the component publishes itself:
 
 - **On MQTT connect**: `"online"` to the availability topic (retained).
-- **On shutdown**: `"offline"` (retained).
+- **On shutdown**: `"offline"` (retained), only while MQTT is connected.
 
 Moving `MQTTConfig::lwtTopic` from the MQTT side afterwards — through the MQTT settings page (when `availabilityTopic` is left empty), or by changing the client id the default topic follows — reopens the MQTT session, and the reconciliation at that connection moves availability onto the new will before the discovery documents are republished. The retained `"online"` on the previous topic is left where it was. When the application set `availabilityTopic`, the MQTT settings page refuses to edit the Last Will topic, even while Home Assistant is off (the will follows availability): change `availabilityTopic` in the application's code instead — the Home Assistant settings page shows it read-only.
 
