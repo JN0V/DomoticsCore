@@ -361,10 +361,12 @@ haPtr->addLight("led_strip", "LED Strip", [](bool state, uint8_t brightness) {
 ## 8. Implementation Notes
 
 ### 8.1 Discovery on Connect
+The component listens to the MQTT component's events on the EventBus, in its own `begin()`:
 ```cpp
-mqttPtr->onConnect([haPtr]() {
-    haPtr->setAvailable(true);
-    haPtr->publishDiscovery();
+on<bool>(DomoticsCore::MQTTEvents::EVENT_CONNECTED, [this](const bool&) {
+    setAvailable(true);
+    subscribeToCommands();
+    publishDiscovery();
 });
 ```
 
@@ -379,10 +381,12 @@ mqttCfg.lwtRetain = true;
 ```
 
 ### 8.3 Command Handling
+Every message the shared client receives arrives as an event; `handleCommand()` keeps those of its own command topics:
 ```cpp
-mqttPtr->onMessage("homeassistant/+/+/+/set", [haPtr](const String& topic, const String& payload) {
-    haPtr->handleCommand(topic, payload);
-});
+on<DomoticsCore::Components::MQTTMessageEvent>(DomoticsCore::MQTTEvents::EVENT_MESSAGE,
+    [this](const DomoticsCore::Components::MQTTMessageEvent& ev) {
+        handleCommand(ev.topic, ev.payload);
+    });
 ```
 
 ---

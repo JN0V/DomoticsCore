@@ -139,12 +139,11 @@ public:
     bool unsubscribe(const String& topic);
     void unsubscribeAll();
     
-    // Callbacks
-    using MessageCallback = std::function<void(const String& topic, 
-                                               const String& payload)>;
-    bool onMessage(const String& topicFilter, MessageCallback callback);
-    bool onConnect(std::function<void()> callback);
-    bool onDisconnect(std::function<void()> callback);
+    // No callback methods: the component publishes on the EventBus
+    //   MQTTEvents::EVENT_CONNECTED    ("mqtt/connected",    bool, sticky)
+    //   MQTTEvents::EVENT_DISCONNECTED ("mqtt/disconnected", bool, sticky)
+    //   MQTTEvents::EVENT_MESSAGE      ("mqtt/message",      MQTTMessageEvent)
+    // and a listener registers with on<T>() (core.on<T>() from a sketch).
     
     // Configuration
     void setConfig(const MQTTConfig& cfg);
@@ -354,21 +353,25 @@ mqtt->publishJSON("home/sensors", doc, 1, true);
 ```cpp
 auto* mqtt = core.getComponent<MQTTComponent>("MQTT");
 
-// Subscribe with callback
+// Subscribe, then react to the message event
 mqtt->subscribe("home/commands/#", 1);
-mqtt->onMessage("home/commands/led", [](const String& topic, const String& payload) {
-    if (payload == "on") {
-        digitalWrite(LED_PIN, HIGH);
-    } else {
-        digitalWrite(LED_PIN, LOW);
+mqtt->subscribe("home/sensors/+/temperature", 1);
+
+core.on<MQTTMessageEvent>(MQTTEvents::EVENT_MESSAGE, [](const MQTTMessageEvent& ev) {
+    String topic(ev.topic);
+    String payload(ev.payload);
+    if (topic == "home/commands/led") {
+        digitalWrite(LED_PIN, payload == "on" ? HIGH : LOW);
+    } else if (MQTTComponent::topicMatches("home/sensors/+/temperature", topic)) {
+        // Wildcard subscription
+        float temp = payload.toFloat();
+        DLOG_I(LOG_CORE, "[App] Temperature from %s: %.1f", topic.c_str(), temp);
     }
 });
 
-// Wildcard subscription
-mqtt->onMessage("home/sensors/+/temperature", [](const String& topic, const String& payload) {
-    float temp = payload.toFloat();
-    DLOG_I(LOG_CORE, "[App] Temperature from %s: %.1f", topic.c_str(), temp);
-});
+// Connection lifecycle
+core.on<bool>(MQTTEvents::EVENT_CONNECTED, [](const bool&) { /* online */ });
+core.on<bool>(MQTTEvents::EVENT_DISCONNECTED, [](const bool&) { /* offline */ });
 ```
 
 ### 8.4 With WebUI

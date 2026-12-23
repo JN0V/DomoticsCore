@@ -61,9 +61,12 @@ void publishState(const String& id, const String& state) {
 
 ## Migration from Direct Callbacks
 
-### Old Code (Direct Callbacks)
+### Old Code (Direct Callbacks, removed)
+
+These callbacks were removed from the MQTT component; the block below no longer compiles and is kept only to show what changed.
 
 ```cpp
+// ❌ REMOVED API - MQTTComponent no longer has onConnect / onMessage
 mqtt->onConnect([this]() {
     publishDiscovery();
 });
@@ -94,7 +97,7 @@ emit("mqtt/subscribe", MQTTSubscribeEvent{topic, qos});
 ### Key Changes
 
 1. **No direct component references**
-   - Before: `mqtt->onConnect(...)`
+   - Before: `mqtt->onConnect(...)` (removed)
    - After: `on<bool>("mqtt/connected", ...)`
 
 2. **Structured event data**
