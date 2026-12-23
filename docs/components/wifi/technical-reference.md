@@ -206,6 +206,7 @@ Stops connection attempts, releases a scan still in flight (`scanDelete()` and t
 | `setConfig()` | `void setConfig(const WifiConfig& cfg)` | Applies new config, syncs `wifiEnabled` with `autoConnect`, schedules deferred mode update |
 | `setCredentials()` | `void setCredentials(const String& ssid, const String& password, bool reconnectNow = true)` | Update STA credentials and optionally reconnect |
 | `setSTACredentials()` | `void setSTACredentials(const String& ssid, const String& password, bool enable)` | Lightweight credential setter avoiding WifiConfig allocation |
+| `setSTAEnabled()` | `void setSTAEnabled(bool enable)` | Lightweight STA switch: flips the enable flags, keeps the configured SSID and password |
 | `setConfigSaveCallback()` | `void setConfigSaveCallback(std::function<void(const WifiConfig&)> callback)` | Set persistence callback (used by SystemWebUISetup) |
 
 ### Deferred Operations
@@ -324,6 +325,7 @@ Credentials can be changed at runtime through multiple methods:
 
 - **`setCredentials(ssid, password, reconnectNow)`**: Updates credentials and optionally triggers immediate reconnection. Resets the reconnect timer.
 - **`setSTACredentials(ssid, password, enable)`**: Lightweight alternative that avoids constructing a `WifiConfig` object (which allocates 6+ Strings). Preferred in low-heap paths such as HTTP handlers.
+- **`setSTAEnabled(enable)`**: Switches STA on or off without touching the configured SSID and password, so a switch-off then switch-on keeps the saved credentials.
 - **`setConfig(cfg)`**: Full configuration update. Schedules a deferred mode update via `pendingModeUpdate_`.
 
 All methods update internal state; actual mode changes are applied via `updateWifiMode()`.
@@ -425,8 +427,8 @@ The `wifi_scan` card carries two more:
 
 All settings changes go through `handleWebUIRequest()` with `contextId = "wifi_settings"`, `"wifi_scan"` or the legacy `"wifi_sta_settings"`, and `method = "POST"`. `wifi_scan` accepts `scan_networks` and refuses every other field: a card answers for what it declares. Key behaviors:
 
-- **wifi_enabled = true**: Validates SSID is not empty, uses lightweight `setSTACredentials()` path, schedules deferred mode update and config save.
-- **wifi_enabled = false**: Disables STA via `setSTACredentials()`.
+- **wifi_enabled = true**: Validates SSID is not empty, schedules deferred mode update and config save. With no password typed and the SSID unchanged, it calls `setSTAEnabled(true)` and the saved password is kept; otherwise it applies the typed SSID and password (empty: an open network) via `setSTACredentials()`.
+- **wifi_enabled = false**: Disables STA via `setSTAEnabled(false)`; the saved SSID and password are kept.
 - **ap_enabled toggle**: Uses full Get/Override/Set pattern on `WifiConfig`.
 - **ap_ssid change**: Applied immediately if AP is running (Get/Override/Set pattern); stored as `pendingApSsid` if AP is disabled.
 - **scan_networks**: Triggers `startScanAsync()`; answers `Scan already running` when one is in flight, `Scan did not start` when the SDK refused it. The result is read back from the component by `getWebUIData("wifi_scan")`, which answers `No scan yet` until the first scan.
