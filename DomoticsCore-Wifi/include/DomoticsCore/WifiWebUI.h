@@ -228,8 +228,13 @@ public:
                     cfg.enableAP = false;
                     // When disabling AP, apply pending STA credentials if available
                     if (pendingSsid.length()) {
+                        // Nothing typed for the same network: keep its saved
+                        // password; a typed password, or a new network joined
+                        // with what was typed (empty: an open network)
+                        if (!(pendingPassword.isEmpty() && pendingSsid == cfg.ssid)) {
+                            cfg.password = pendingPassword;
+                        }
                         cfg.ssid = pendingSsid;
-                        cfg.password = pendingPassword;
                         cfg.autoConnect = true;
                         DLOG_I(LOG_WIFI_WEBUI, "Applying pending STA credentials: SSID='%s'", pendingSsid.c_str());
                     }
