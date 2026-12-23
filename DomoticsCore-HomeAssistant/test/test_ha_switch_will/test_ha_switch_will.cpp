@@ -399,6 +399,70 @@ void test_an_adopted_topic_is_not_mistaken_for_a_named_one() {
     core.shutdown();
 }
 
+// #368: a topic this component GENERATED, handed back by the same round trip,
+// is no more the application's than an adopted one. With the will off nothing
+// is adopted, so the generated topic is what comes back, and calling it named
+// makes the MQTT page refuse every will topic edit.
+void test_a_generated_topic_handed_back_is_not_mistaken_for_a_named_one() {
+    Core core;
+    MQTTConfig mcfg; mcfg.clientId = "ESP32-368a"; mcfg.broker = "192.0.2.1";
+    mcfg.enableLWT = false;
+    core.addComponent(std::make_unique<MQTTComponent>(mcfg));
+    HAConfig hcfg;
+    HA::setField(hcfg.nodeId, "test_node", sizeof(hcfg.nodeId));
+    core.addComponent(std::make_unique<HomeAssistantComponent>(hcfg));
+    core.begin();
+    auto* ha = core.getComponent<HomeAssistantComponent>("HomeAssistant");
+    auto* mqtt = core.getComponent<MQTTComponent>("MQTT");
+    // what SystemPersistence does on every boot
+    ha->setConfig(ha->getConfig());
+    TEST_ASSERT_FALSE_MESSAGE(mqtt->isLwtTopicOwned(),
+        "the generated availability topic came back as one the application named");
+    core.shutdown();
+}
+
+// The same with the will on and a will topic too long for the availability
+// field: nothing is adopted and the generated topic stays.
+void test_a_generated_topic_kept_over_a_long_will_is_not_named() {
+    Core core;
+    MQTTConfig mcfg; mcfg.clientId = "ESP32-368b"; mcfg.broker = "192.0.2.1";
+    mcfg.lwtTopic = String("site/");
+    while (mcfg.lwtTopic.length() < HA::MAX_AVAIL_TOPIC + 8) mcfg.lwtTopic += "x";
+    core.addComponent(std::make_unique<MQTTComponent>(mcfg));
+    HAConfig hcfg;
+    HA::setField(hcfg.nodeId, "test_node", sizeof(hcfg.nodeId));
+    core.addComponent(std::make_unique<HomeAssistantComponent>(hcfg));
+    core.begin();
+    auto* ha = core.getComponent<HomeAssistantComponent>("HomeAssistant");
+    auto* mqtt = core.getComponent<MQTTComponent>("MQTT");
+    TEST_ASSERT_EQUAL_STRING("homeassistant/test_node/availability", ha->getConfig().availabilityTopic);
+    ha->setConfig(ha->getConfig());
+    TEST_ASSERT_FALSE_MESSAGE(mqtt->isLwtTopicOwned(),
+        "the generated availability topic came back as one the application named");
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(mcfg.lwtTopic.c_str(), mqtt->getConfig().lwtTopic.c_str(),
+        "the round trip moved the will onto the generated topic");
+    core.shutdown();
+}
+
+// A topic the application named stays named through the same round trip.
+void test_a_named_topic_handed_back_stays_named() {
+    Core core;
+    MQTTConfig mcfg; mcfg.clientId = "ESP32-368c"; mcfg.broker = "192.0.2.1";
+    mcfg.enableLWT = false;
+    core.addComponent(std::make_unique<MQTTComponent>(mcfg));
+    HAConfig hcfg;
+    HA::setField(hcfg.nodeId, "test_node", sizeof(hcfg.nodeId));
+    HA::setField(hcfg.availabilityTopic, "site/panel/alive", sizeof(hcfg.availabilityTopic));
+    core.addComponent(std::make_unique<HomeAssistantComponent>(hcfg));
+    core.begin();
+    auto* ha = core.getComponent<HomeAssistantComponent>("HomeAssistant");
+    auto* mqtt = core.getComponent<MQTTComponent>("MQTT");
+    ha->setConfig(ha->getConfig());
+    TEST_ASSERT_TRUE_MESSAGE(mqtt->isLwtTopicOwned(),
+        "the round trip forgot that the application named the availability topic");
+    core.shutdown();
+}
+
 // A will that is not retained is transient: whoever is not subscribed at that
 // instant never sees "offline", while HA's own retained "online" stays on the
 // broker for ever. That is the production capture again, one field away.
@@ -655,6 +719,9 @@ static int runAllTests() {
     // char[] field tests
     RUN_TEST(test_discovery_availability_topic_is_the_one_the_will_corrects);
     RUN_TEST(test_an_adopted_topic_is_not_mistaken_for_a_named_one);
+    RUN_TEST(test_a_generated_topic_handed_back_is_not_mistaken_for_a_named_one);
+    RUN_TEST(test_a_generated_topic_kept_over_a_long_will_is_not_named);
+    RUN_TEST(test_a_named_topic_handed_back_stays_named);
     RUN_TEST(test_a_will_that_is_not_retained_is_made_retained);
     RUN_TEST(test_a_regenerated_topic_does_not_push_itself_onto_the_will);
     RUN_TEST(test_a_named_availability_topic_moves_the_will);
