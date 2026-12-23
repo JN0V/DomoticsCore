@@ -693,7 +693,16 @@ public:
         DLOG_I(LOG_WIFI, "STA credentials set: SSID='%s', enabled=%d (heap: %u)",
                ssid.c_str(), enable, (unsigned)HAL::Platform::getFreeHeap());
     }
-    
+
+    // Lightweight STA switch — flips the enable flags only and keeps the
+    // configured network name and password (nothing allocated).
+    void setSTAEnabled(bool enable) {
+        shouldConnect = enable;
+        wifiEnabled = enable;
+        DLOG_I(LOG_WIFI, "STA %s, SSID='%s' kept (heap: %u)",
+               enable ? "enabled" : "disabled", ssid.c_str(), (unsigned)HAL::Platform::getFreeHeap());
+    }
+
     // Update Wifi mode based on enabled features
     bool updateWifiMode() {
         // Guard: wifiEnabled with empty SSID is invalid (partial config from crash).

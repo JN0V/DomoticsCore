@@ -175,15 +175,23 @@ public:
                     // Lightweight path: set credentials directly on member vars
                     // (avoids constructing intermediate WifiConfig with 6+ Strings at low heap)
                     DLOG_I(LOG_WIFI_WEBUI, "Enabling WiFi with SSID='%s' (heap: %u)", pendingSsid.c_str(), (unsigned)HAL::Platform::getFreeHeap());
-                    wifi->setSTACredentials(pendingSsid, pendingPassword, true);
+                    if (pendingPassword.isEmpty() && pendingSsid == wifi->getConfiguredSSID()) {
+                        // Nothing typed for the same network: keep its saved password
+                        wifi->setSTAEnabled(true);
+                    } else {
+                        // A typed password, or a new network joined with what was typed
+                        // (empty: an open network)
+                        wifi->setSTACredentials(pendingSsid, pendingPassword, true);
+                    }
                     wifi->scheduleUpdateWifiMode();
                     wifi->scheduleConfigSave();
                     
                     pendingPassword = "";
                 } else {
-                    // Disabling: lightweight — just flip the flag
+                    // Disabling: lightweight — just flip the flag, the saved
+                    // network name and password are kept for the next switch-on
                     DLOG_I(LOG_WIFI_WEBUI, "Disabling WiFi");
-                    wifi->setSTACredentials(wifi->getConfiguredSSID(), "", false);
+                    wifi->setSTAEnabled(false);
                     wifi->scheduleUpdateWifiMode();
                     wifi->scheduleConfigSave();
                 }
