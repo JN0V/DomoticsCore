@@ -143,8 +143,77 @@ void test_a_last_will_topic_saved_from_the_page_reaches_the_discovery_documents(
     core.shutdown();
 }
 
+// Given a running device whose application named the availability topic
+//       "site/panel/alive", discovery published, and Home Assistant then
+//       switched off (shutdown(), as the WebUI switch does),
+// When the operator saves a new Last Will topic on the MQTT settings page,
+// Then the edit is refused with a stated reason: the application still owns
+//      the topic, which the device takes back at the next switch-on or reboot.
+//
+// Clauses, each with what fails if a change gets it wrong:
+// - the application named the topic: hcfg.availabilityTopic set (setup);
+// - Home Assistant is off: its shutdown() called before the edit (setup);
+// - the edit is refused: the response is not "success":true (first assertion);
+// - with a reason: an "error" key, not empty;
+// - nothing moved: the stored will and the session's will stay on
+//   "site/panel/alive".
+// Cheapest wrong change: clearing the ownership flag in shutdown(), which
+// accepts the edit here and fails the first assertion.
+void test_a_last_will_topic_edit_is_refused_while_home_assistant_is_off() {
+    HAL::WiFiImpl::setConnectedForTest(true);
+    Core core;
+
+    MQTTConfig mcfg;
+    mcfg.clientId = "ESP32-lwtoff";
+    mcfg.broker = "192.0.2.1";
+    core.addComponent(std::make_unique<MQTTComponent>(mcfg));
+
+    HomeAssistant::HAConfig hcfg;
+    HomeAssistant::HA::setField(hcfg.nodeId, "test_node", sizeof(hcfg.nodeId));
+    HomeAssistant::HA::setField(hcfg.availabilityTopic, "site/panel/alive",
+                                sizeof(hcfg.availabilityTopic));
+    auto haOwned = std::make_unique<HomeAssistant::HomeAssistantComponent>(hcfg);
+    haOwned->addSensor("s1", "Sensor 1");
+    core.addComponent(std::move(haOwned));
+    core.begin();
+    drain(core);
+
+    auto* mqtt = core.getComponent<MQTTComponent>("MQTT");
+    TEST_ASSERT_NOT_NULL(mqtt);
+    TEST_ASSERT_TRUE_MESSAGE(mqtt->isConnected(), "the fixture never connected: this test proves nothing");
+    auto* ha = core.getComponent<HomeAssistant::HomeAssistantComponent>("HomeAssistant");
+    TEST_ASSERT_NOT_NULL(ha);
+
+    const String before = discoveryAfterConnect(core);
+    TEST_ASSERT_FALSE_MESSAGE(before.isEmpty(), "no discovery document was published");
+
+    // Home Assistant is switched off, as the WebUI switch does it.
+    ha->shutdown();
+    drain(core);
+
+    WebUI::MQTTWebUI ui(mqtt);
+    const String response = ui.handleWebUIRequest(String("mqtt_settings"), String("/api/ui/action"),
+                                                   String("POST"), fieldValue("lwt_topic", "site/new/will"));
+    drain(core);
+
+    TEST_ASSERT_FALSE_MESSAGE(contains(response, "\"success\":true"),
+        "the Last Will topic edit was accepted while Home Assistant is off, "
+        "though the application still owns the topic");
+    TEST_ASSERT_TRUE_MESSAGE(contains(response, "\"error\":\""), "the edit was refused with no reason");
+    TEST_ASSERT_FALSE_MESSAGE(contains(response, "\"error\":\"\""), "the edit was refused with an empty reason");
+
+    auto* stub = static_cast<HAL::MQTT::MQTTClientImpl*>(mqtt->getClientForTest());
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("site/panel/alive", mqtt->getConfig().lwtTopic.c_str(),
+        "the edit was refused but the stored Last Will moved anyway");
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("site/panel/alive", stub->getLWTTopic().c_str(),
+        "the edit was refused but the broker's will moved anyway");
+
+    core.shutdown();
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_a_last_will_topic_saved_from_the_page_reaches_the_discovery_documents);
+    RUN_TEST(test_a_last_will_topic_edit_is_refused_while_home_assistant_is_off);
     return UNITY_END();
 }
