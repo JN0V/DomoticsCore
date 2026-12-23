@@ -574,32 +574,28 @@ private:
  * @brief What this platform's allocator and String cost, for callers that size
  *        a buffer or a queue in bytes.
  *
- * kBlockOverhead and kSsoChars measured on the xtensa ESP32 and on an ESP32-C3,
- * which agree. kDequeNodeBytes computed from the compiler's sizeof(QueuedEvent);
- * kEventResidueBytes from a weighing of the older 32 B event. Not yet weighed
- * together on a board. The S2 and S3 are unmeasured and take a deliberately
- * pessimistic set.
+ * Weighed on an esp32dev and an esp32c3 (2026-12-23, test_eventbus_heap_board):
+ * half and full queues of reference events took exactly what these constants
+ * charge, past the deque's chunk staircase. The S2 and S3 are unmeasured and
+ * take a deliberately pessimistic set.
  */
 #if defined(CONFIG_IDF_TARGET_ESP32) || defined(CONFIG_IDF_TARGET_ESP32C3)
 struct AllocatorShape {
-    /// A deque chunk over the events it holds, computed for a 36 B QueuedEvent:
-    /// 14 a chunk, 504 + 16 B, over 14, rounded up. EventBus.h asserts it
-    /// against sizeof(QueuedEvent). The 33 weighed on a board was a 32 B event's.
+    /// A deque chunk over the events it holds, for a 36 B QueuedEvent: 14 a
+    /// chunk, 504 + 16 B, over 14, rounded up. EventBus.h asserts it against
+    /// sizeof(QueuedEvent).
     static constexpr size_t kDequeNodeBytes = 38;
     static constexpr size_t kBlockOverhead  = 16;  ///< TLSF header 4 + light poisoning 12
+    static constexpr size_t kBlockAlign     = 4;   ///< a block is its request rounded up to this, plus the overhead
     static constexpr size_t kSsoChars       = 14;  ///< a String this long or shorter allocates nothing
-    /// Per event: the 56 B a full queue of 32 B events was weighed to take beyond
-    /// its blocks, over the 16 events of a half-full queue, rounded up. Not yet
-    /// weighed with today's 36 B event.
-    static constexpr size_t kEventResidueBytes = 4;
     static constexpr bool   kMeasured       = true;
 };
 #else
 struct AllocatorShape {
     static constexpr size_t kDequeNodeBytes = 80;
     static constexpr size_t kBlockOverhead  = 24;
+    static constexpr size_t kBlockAlign     = 4;
     static constexpr size_t kSsoChars       = 10;
-    static constexpr size_t kEventResidueBytes = 4;  ///< as the measured targets: 56 B a queue, over 16 events
     static constexpr bool   kMeasured       = false;
 };
 #endif

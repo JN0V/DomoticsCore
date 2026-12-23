@@ -21,33 +21,33 @@ namespace Utils {
 /**
  * What one queued event costs the heap.
  *
- * Meant as an upper bound: a deque slot, a payload block, a topic block, and
- * kResidue, the 56 B a full queue was weighed to take beyond its blocks on both
- * an ESP32-C3 and a nodemcuv2, spread over the 16 events of a half-full queue.
- * What is computed and what is measured: kNode is computed from today's
- * sizeof(QueuedEvent) and checked against it below; kOverhead and kSsoChars
- * were measured on boards; the 56 B was weighed with an older, smaller
- * QueuedEvent. That the sum bounds today's heap is computed, not yet shown on a
- * board: test/test_eventbus_heap_board asserts it once run on one.
+ * An upper bound, and an exact one past the deque's chunk staircase: a deque
+ * slot, a payload block and a topic block. Weighed on an esp32dev, an esp32c3
+ * and a nodemcuv2 at half and full budget (2026-12-23,
+ * test/test_eventbus_heap_board): the heap took what this charges, less the
+ * staircase, to the byte.
  */
 struct QueueCostShape {
     // The allocator's figures are the platform's, not this file's (Constitution IX).
     static constexpr size_t kNode     = HAL::Platform::AllocatorShape::kDequeNodeBytes;
     static constexpr size_t kOverhead = HAL::Platform::AllocatorShape::kBlockOverhead;
+    static constexpr size_t kAlign    = HAL::Platform::AllocatorShape::kBlockAlign;
     static constexpr size_t kSsoChars = HAL::Platform::AllocatorShape::kSsoChars;
-    static constexpr size_t kResidue  = HAL::Platform::AllocatorShape::kEventResidueBytes;
-    static constexpr size_t roundUp4(size_t n) { return ((n + 3) / 4) * 4; }
-    static constexpr size_t block(size_t n) { return n == 0 ? 0 : kOverhead + roundUp4(n); }
+    // A heap block: the request and the allocator's header, rounded up to its
+    // unit (TLSF: 16 + n rounded to 4; umm: 4 + n rounded to 8).
+    static constexpr size_t block(size_t n) {
+        return n == 0 ? 0 : ((n + kOverhead + kAlign - 1) / kAlign) * kAlign;
+    }
     // libstdc++'s deque: a chunk holds 512 / sizeof(T) elements, one block of
     // that many slots; kNode is that block over its elements, rounded up.
     static constexpr size_t dequeSlots(size_t slot) { return slot < 512 ? 512 / slot : 1; }
     static constexpr size_t dequeNode(size_t slot) {
-        return (dequeSlots(slot) * slot + kOverhead + dequeSlots(slot) - 1) / dequeSlots(slot);
+        return (block(dequeSlots(slot) * slot) + dequeSlots(slot) - 1) / dequeSlots(slot);
     }
     // Arduino String rounds its buffer to (len + 16) & ~0xf (WString.cpp:193);
     // below the SSO threshold it allocates nothing.
     static constexpr size_t topicBlock(size_t len) {
-        return len <= kSsoChars ? 0 : kOverhead + ((len + 16) & ~(size_t)0xf);
+        return len <= kSsoChars ? 0 : block((len + 16) & ~(size_t)0xf);
     }
 };
 
@@ -55,10 +55,12 @@ struct QueueCostShape {
 // initialiser cannot call a member of a class that is not yet complete.
 struct QueueCost : QueueCostShape {
     static constexpr size_t of(size_t payloadBytes, size_t topicLen) {
-        return kNode + block(payloadBytes) + topicBlock(topicLen) + kResidue;
+        return kNode + block(payloadBytes) + topicBlock(topicLen);
     }
     // A complete event: drop the topic term and the budget holds 30, not 32.
-    static constexpr size_t kReference   = kNode + block(770) + topicBlock(12) + kResidue;
+    // 826 B on an ESP32 and an ESP32-C3, 833 B on an ESP8266: the smallest
+    // DOMOTICS_EVENTBUS_QUEUE_BYTES that compiles there.
+    static constexpr size_t kReference   = kNode + block(770) + topicBlock(12);
 // Set DOMOTICS_EVENTBUS_QUEUE_BYTES in build_flags, never in build_src_flags:
 // enqueue() is inline, so the application and the library would compile
 // against different budgets and the linker would pick one silently.

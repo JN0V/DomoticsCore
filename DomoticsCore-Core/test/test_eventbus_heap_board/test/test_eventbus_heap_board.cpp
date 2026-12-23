@@ -14,18 +14,16 @@
  *   - an upper bound: the heap never gives more than getQueuedBytes() says, or
  *     the budget lets the queue take more than it was sized for; and
  *   - not a loose one: once the deque's chunk staircase is taken out, the model
- *     overstates the heap by no more than its own residue term, and never
- *     understates it. The staircase is computed from libstdc++'s deque,
- *     sizeof(QueuedEvent) and this board's chunk header, never from QueueCost,
- *     so a drifted kNode or kOverhead is not absorbed.
- * What that catches depends on R, the heap the queue takes beyond its blocks,
- * which the margin n * kResidue (64 B at half, 128 B at full) is there for. A
- * per-event cost off by d bytes stays green while R/n - kResidue <= d <= R/n at
- * both levels: with R the 56 B a queue was weighed at, d = 0 or +1; with no R,
- * d = -4 to 0; with R per event (1.75 B), d = -2 to +1. A kOverhead off by d is
- * a per-event d on an ESP32 and 2d on an ESP8266 (its topic is a block too). A
- * kNode that no longer matches sizeof(QueuedEvent) does not compile on these
- * boards (EventBus.h).
+ *     and the heap agree to the byte. The staircase is computed from
+ *     libstdc++'s deque, sizeof(QueuedEvent) and this board's chunk block,
+ *     never from QueueCost, so a drifted kNode or kOverhead is not absorbed.
+ * Weighed on 2026-12-23, an esp32dev, an esp32c3 and a nodemcuv2 left nothing
+ * past the staircase but what the model then charged in excess (a 4 B residue
+ * an event no board showed, and on the ESP8266 a 770 B payload charged 780 B
+ * where umm_malloc takes 776 B). Both are gone from the model, so the margin is
+ * nothing: a per-event cost off by a single byte moves the difference by n
+ * bytes and fails, under or over. A kNode that no longer matches
+ * sizeof(QueuedEvent) does not compile on these boards (EventBus.h).
  * Both points print measured, modelled and their difference: a difference that
  * stays the same from half to full is a per-queue term, one that doubles is a
  * per-event term.
@@ -52,13 +50,22 @@ static uint32_t freeHeap() { return HAL::Platform::getAllocatableFreeHeap(); }
 
 static size_t referenceEvents() { return QueueCost::kBudgetBytes / QueueCost::kReference; }
 
-// The chunk's block header on the boards this suite runs on, as they were
-// weighed: its own figure, not QueueCost's kOverhead, so that a drifted
-// kOverhead shows.
+// What a deque chunk's block takes beyond its slots on the boards this suite
+// runs on, as they were weighed: its own figure, not QueueCost's kOverhead, so
+// that a drifted kOverhead shows.
 #if defined(ESP8266)
-static const size_t kChunkHeader = 8;    // umm, nodemcuv2
+static const size_t kChunkHeader = 8;    // umm, nodemcuv2: 512 B in a 520 B block
 #else
 static const size_t kChunkHeader = 16;   // TLSF + light poisoning, esp32dev and esp32c3
+#endif
+
+// The reference event as weighed, the smallest DOMOTICS_EVENTBUS_QUEUE_BYTES
+// that compiles on each chip. Not from QueueCost: a drifted constant shows here
+// at build time, before the heap is sampled.
+#if defined(ESP8266)
+static const size_t kWeighedReference = 833;  // 33 + 776 + 24
+#else
+static const size_t kWeighedReference = 826;  // 38 + 788, the topic inside SSO
 #endif
 static_assert(HAL::Platform::AllocatorShape::kMeasured,
               "a board whose allocator shape was never weighed: its chunk header is unknown");
@@ -133,17 +140,14 @@ static void assertModelBoundsTheHeap(size_t n) {
              (unsigned)n, f.measured, (unsigned)f.modelled, f.measured - (long)f.modelled);
     TEST_ASSERT_TRUE_MESSAGE(f.measured <= (long)f.modelled, msg);
 
-    // Not a loose one: past the deque's staircase, the model overstates by no
-    // more than what its residue term charges, and never understates. On an
-    // ESP32 the staircase is 88 B at half and 176 B at full; on an ESP8266 8 B
-    // and 16 B.
-    const long over   = (long)f.modelled - f.measured - staircase(n);
-    const long margin = (long)(n * QueueCost::kResidue);
+    // Not a loose one: past the deque's staircase, the model and the heap agree
+    // to the byte. On an ESP32 the staircase is 88 B at half and 176 B at full;
+    // on an ESP8266 8 B and 16 B.
+    const long over = (long)f.modelled - f.measured - staircase(n);
     snprintf(msg, sizeof(msg), "%u events: the model says %u B, the heap took %ld B: "
-             "over by %ld B past a %ld B staircase, the margin is 0 to %ld B",
-             (unsigned)n, (unsigned)f.modelled, f.measured, over, staircase(n), margin);
-    TEST_ASSERT_TRUE_MESSAGE(over >= 0, msg);
-    TEST_ASSERT_TRUE_MESSAGE(over <= margin, msg);
+             "%ld B off past a %ld B staircase, the margin is 0",
+             (unsigned)n, (unsigned)f.modelled, f.measured, over, staircase(n));
+    TEST_ASSERT_TRUE_MESSAGE(over == 0, msg);
 }
 
 void setUp() {}
@@ -154,12 +158,8 @@ void test_the_published_event_is_the_reference_event() {
     TEST_ASSERT_EQUAL_UINT32((uint32_t)QueueCost::kReference,
                              (uint32_t)QueueCost::of(kPayload, strlen(kTopic)));
     TEST_ASSERT_TRUE_MESSAGE(referenceEvents() >= 4, "the budget holds too few events for two fill levels");
-    // The residue term is what a full queue was weighed to take beyond its
-    // blocks, 56 B on an ESP32-C3 and a nodemcuv2 with the older, smaller event:
-    // spread over half the budget's events, so that a half-full queue is bounded
-    // too.
-    TEST_ASSERT_TRUE_MESSAGE((referenceEvents() / 2) * QueueCost::kResidue >= 56,
-                             "the residue term no longer covers the 56 B a full queue was weighed at");
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE((uint32_t)kWeighedReference, (uint32_t)QueueCost::kReference,
+                                     "the reference event no longer costs what the board weighed");
 }
 
 void test_half_full_queue_model_bounds_the_heap() {
@@ -175,9 +175,9 @@ void setup() {
     delay(2500);
 
     Serial.println("\n===== EventBus byte model against the heap (TEST-10) =====");
-    Serial.printf("platform: %s  kNode=%u kOverhead=%u kSsoChars=%u kResidue=%u measured-shape=%d\n",
+    Serial.printf("platform: %s  kNode=%u kOverhead=%u kAlign=%u kSsoChars=%u measured-shape=%d\n",
                   DOMOTICS_PLATFORM_NAME, (unsigned)QueueCost::kNode, (unsigned)QueueCost::kOverhead,
-                  (unsigned)QueueCost::kSsoChars, (unsigned)QueueCost::kResidue,
+                  (unsigned)QueueCost::kAlign, (unsigned)QueueCost::kSsoChars,
                   (int)HAL::Platform::AllocatorShape::kMeasured);
     Serial.printf("sizeof(QueuedEvent)=%u: %u events a deque chunk of %u B\n",
                   (unsigned)kSlot, (unsigned)kPerChunk, (unsigned)kChunkBytes);

@@ -57,36 +57,36 @@ fixed per-queue cost. The budget is a close estimate of the heap the queue holds
 not a ceiling on it, and the sentence that claimed otherwise was written before
 anything compared the two.
 
-**Meant as a bound again, by a residue term (TEST-10); not yet shown on a
-board.** What is measured: most of that residue was the probe's own, its 830 B
-payload vector allocated after the baseline, 848 B on the ESP32-C3 and 840 B on
-the nodemcuv2. Taken out, with the deque's chunk staircase, both weighings leave
-the same 56 B outside the per-event constants. Those weighings date from
-2026-09-19, before `QueuedEvent` gained `countedPending` (2026-09-27): the event
-they weighed was 32 B on an ESP32 and 28 B on an ESP8266.
+**An upper bound again, weighed (TEST-10).** Most of that residue was the
+probe's own, its 830 B payload vector allocated after the baseline, 848 B on the
+ESP32-C3 and 840 B on the nodemcuv2. Those weighings also date from before
+`QueuedEvent` gained `countedPending` (2026-09-27): today it is 36 B on an
+esp32dev and an esp32c3 (14 a deque chunk) and 32 B on a nodemcuv2 (16 a
+chunk), so `kDequeNodeBytes` is a chunk of today's event over its slots,
+rounded up: 38 B on an ESP32, 33 B on an ESP8266. `EventBus.h` asserts it
+against `sizeof(QueuedEvent)` on the measured targets, so the next field added
+to the event does not compile until it is redone.
 
-What is computed: today the compiler gives 36 B on an esp32dev and an esp32c3
-(14 a deque chunk) and 32 B on a nodemcuv2 (16 a chunk), so `kDequeNodeBytes` is
-now a chunk of today's event over its slots, rounded up: 38 B on an ESP32, 33 B
-on an ESP8266, no longer the 33 and 29 weighed. `EventBus.h` asserts it against
-`sizeof(QueuedEvent)` on the measured targets, so the next field added to the
-event does not compile until it is redone. `QueueCost::of()` also charges the
-56 B as `kResidue`, a platform constant of 4 B an event: 64 B at half the
-budget, 128 B at full. Computed from those figures, the model is above the heap
-at both fill levels whether the 56 B is per queue or per event; that the 56 B
-still holds for today's larger event is assumed, not weighed. The default budget
-grows with it, to 26 560 B on an ESP32 and 26 912 B on an ESP8266 (26 272 B and
-26 656 B before), still 32 reference events.
+The board suite `DomoticsCore-Core/test/test_eventbus_heap_board` weighed half
+and full queues of reference events on an esp32dev, an esp32c3 and a nodemcuv2
+(2026-12-23): 13 128 B and 26 256 B on both ESP32s, 13 320 B and 26 640 B on the
+ESP8266, nothing left after the drain. Past the deque's chunk staircase, no
+residue remains on any of them. On the ESP8266 a 770 B payload takes 776 B:
+`umm_malloc` adds a 4 B header and rounds to its 8 B units, so its shape is
+`kBlockOverhead` 4 with `kBlockAlign` 8 (the ESP32's TLSF is 16 and 4). With
+that shape, `QueueCost::of()` is the heap plus the staircase, to the byte, at
+both fill levels and on the three boards: an upper bound, and no looser than the
+staircase. The suite asserts exactly that, so a per-event charge off by one byte
+fails it.
 
-What is still to be done: the board suite
-`DomoticsCore-Core/test/test_eventbus_heap_board` asserts that bound, and that
-the model overstates by no more than its residue term past the staircase, at
-half and full budget. It has not yet been run on an esp32dev, a nodemcuv2 or an
-esp32c3; until it has, the bound is a computation, not a measurement.
+The reference event costs 826 B on an ESP32 and an ESP32-C3 and 833 B on an
+ESP8266, the smallest `DOMOTICS_EVENTBUS_QUEUE_BYTES` that compiles there; the
+default budget, 32 of them, is 26 432 B and 26 656 B (26 272 B and 26 656 B
+before `kDequeNodeBytes` followed the event).
 
 ## Consequences
 
-The boot burst costs about 6 KB against a 28 KB budget and loses nothing. The
+The boot burst costs about 6 KB against a 26 KB budget and loses nothing. The
 worst case is what it always was — 32 reference events — so no device holds more
 than before. A burst of *small* events is no longer truncated at 32, which is a
 visible behaviour change and is announced at the top of the release entry.
