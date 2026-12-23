@@ -105,7 +105,27 @@ ComponentStatus OTAComponent::begin() {
 }
 
 void OTAComponent::loop() {
-    if (pendingUrlUpdate) {
+    if (state == State::RebootPending && config.autoReboot) {
+        // #423: a firmware is installed and the restart onto it is waiting its
+        // two seconds. A second install asked now (a double click) used to run:
+        // its failed download left the Error state and the restart never came,
+        // its good one wrote the firmware again and moved the restart later.
+        // A check, by hand or periodic, would do the same through the update
+        // address, or write "No update URL configured" over the message. Drop
+        // them all: the restart, at its time, is the only thing left to do.
+        if (pendingUrlUpdate || pendingCheck) {
+            DLOG_W(LOG_OTA, "Update or check ignored: restart onto the installed firmware pending");
+        }
+        pendingUrlUpdate = false;
+        pendingUrlForce = false;
+        pendingUrl.clear();
+        pendingUrlSha256.clear();
+        pendingCheck = false;
+        pendingForce = false;
+        if (shouldCheckNow()) {
+            scheduleNextCheck();
+        }
+    } else if (pendingUrlUpdate) {
         const bool force = pendingUrlForce;
         const String url = pendingUrl;
         const String sha256 = pendingUrlSha256;
@@ -169,6 +189,13 @@ bool OTAComponent::triggerImmediateCheck(bool force) {
 bool OTAComponent::beginUpload(size_t expectedSize, const String& expectedSha256) {
     if (uploadSession.active) {
         lastError = "Upload already in progress";
+        return false;
+    }
+    // #423: an installed firmware is waiting its restart. Opening a new update
+    // would erase it and leave the restart cancelled; refused before begin().
+    if (state == State::RebootPending && config.autoReboot) {
+        lastError = "Restart pending";
+        DLOG_W(LOG_OTA, "Upload rejected: restart onto the installed firmware pending");
         return false;
     }
 
