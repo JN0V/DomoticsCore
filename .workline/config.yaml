@@ -26,10 +26,12 @@ roles:
       sample: {judge: "claude:claude-opus-5-5", after: ab2876ae9f5c20fa1128aae15e16f36c1bc3d118}
   product-owner:
     settings:
-      # A draft or a question waits the default 24 h. The line runs on a
-      # host, never on a board: an issue whose Validation needs hardware (a
-      # chip, a radio, a sensor, a flash) is not one to move to ready; the
-      # owner keeps it off the line, with no workline label.
+      # Normal: a complete issue goes to work with no yes, labelled or not,
+      # once its spec review is clean. A question or a draft waits 24 h; a
+      # feature's waits for a person. The line runs on a host, never on a
+      # board: an issue that needs a board or a person gets the label
+      # `workline:parked`, which keeps it off the line.
+      autonomy: normal
       acts: {split: {mode: act}, effort: {mode: act}}
   tester:
     settings:
