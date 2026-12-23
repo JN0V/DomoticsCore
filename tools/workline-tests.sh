@@ -52,9 +52,12 @@ for c in "${picked[@]}"; do
   [ "${PIPESTATUS[0]}" -eq 0 ] || status=1
 done
 
-# The Python checker's fixture-tree tests, merged into the report as one suite.
+# The Python checkers' tests, merged into the report, one suite each.
 echo "== tools (check_versions)"
 python3 -m unittest discover -s tools -p 'test_check_versions.py' -v 2>&1 | tee "$parts/tools.log"
+[ "${PIPESTATUS[0]}" -eq 0 ] || status=1
+echo "== tools (check_stack_usage)"
+python3 -m unittest discover -s tools -p 'test_check_stack_usage.py' -v 2>&1 | tee "$parts/tools-stack.log"
 [ "${PIPESTATUS[0]}" -eq 0 ] || status=1
 
 python3 - "$report" "$parts" <<'PY'
@@ -76,15 +79,17 @@ for name in sorted(os.listdir(parts)):
                 case.set("file", f"{comp}/{case.get('file')}")
         out.append(suite)
 import re
-log = open(os.path.join(parts, "tools.log")).read()
-m = re.search(r"^Ran (\d+) tests?", log, re.M)
-fails = re.findall(r"^(?:FAIL|ERROR): (\S+) \(", log, re.M)
-suite = ET.SubElement(out, "testsuite", name="tools/check_versions",
-                      tests=str(int(m.group(1)) if m else 0), failures=str(len(fails)))
-for t in re.findall(r"^(\S+) \(\S+\) \.\.\. ", log, re.M):
-    case = ET.SubElement(suite, "testcase", classname="tools/check_versions", name=t)
-    if t in fails:
-        ET.SubElement(case, "failure", message="failed")
+for logname, sname in (("tools.log", "tools/check_versions"),
+                        ("tools-stack.log", "tools/check_stack_usage")):
+    log = open(os.path.join(parts, logname)).read()
+    m = re.search(r"^Ran (\d+) tests?", log, re.M)
+    fails = re.findall(r"^(?:FAIL|ERROR): (\S+) \(", log, re.M)
+    suite = ET.SubElement(out, "testsuite", name=sname,
+                          tests=str(int(m.group(1)) if m else 0), failures=str(len(fails)))
+    for t in re.findall(r"^(\S+) \(\S+\) \.\.\. ", log, re.M):
+        case = ET.SubElement(suite, "testcase", classname=sname, name=t)
+        if t in fails:
+            ET.SubElement(case, "failure", message="failed")
 ET.ElementTree(out).write(report, encoding="utf-8", xml_declaration=True)
 PY
 exit $status
