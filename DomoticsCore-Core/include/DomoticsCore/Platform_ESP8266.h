@@ -543,13 +543,21 @@ public:
  * @brief What this platform's allocator and String cost, for callers that size
  *        a buffer or a queue in bytes.
  *
- * Measured on a nodemcuv2, not derived.
+ * kBlockOverhead and kSsoChars measured on a nodemcuv2. kDequeNodeBytes computed
+ * from the compiler's sizeof(QueuedEvent); kEventResidueBytes from a weighing
+ * of the older 28 B event. Not yet weighed together on a board.
  */
 struct AllocatorShape {
-    static constexpr size_t kDequeNodeBytes = 29;  ///< deque chunk 512 over 18 elements, rounded up
+    /// A deque chunk over the events it holds, computed for a 32 B QueuedEvent:
+    /// 16 a chunk, 512 + 8 B, over 16, rounded up. EventBus.h asserts it
+    /// against sizeof(QueuedEvent). The 29 weighed on a board was a 28 B event's.
+    static constexpr size_t kDequeNodeBytes = 33;
     static constexpr size_t kBlockOverhead  = 8;   ///< umm header, no poisoning
     static constexpr size_t kSsoChars       = 10;  ///< a String this long or shorter allocates nothing
-    static constexpr size_t kEventResidueBytes = 4;  ///< per event: the 56 B a full queue takes beyond its blocks, over 16
+    /// Per event: the 56 B a full queue of 28 B events was weighed to take beyond
+    /// its blocks, over the 16 events of a half-full queue, rounded up. Not yet
+    /// weighed with today's 32 B event.
+    static constexpr size_t kEventResidueBytes = 4;
     static constexpr bool   kMeasured       = true;
 };
 

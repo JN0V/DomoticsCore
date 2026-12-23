@@ -50,21 +50,39 @@ unmeasured target takes a conservative set.
 target that runs it" until a full queue was weighed against the heap: 32
 reference events cost 29 096 B on an ESP32-C3 against 28 192 modelled, and
 29 064 B on a nodemcuv2 against 28 576 — 2 to 3 % under on both. The per-event
-constants reproduce the allocator exactly; something outside them does not, and
+constants reproduced the allocator exactly for the event of that day (see below:
+it has since grown); something outside them does not, and
 one measurement per board does not say whether the residue is per-event or a
 fixed per-queue cost. The budget is a close estimate of the heap the queue holds,
 not a ceiling on it, and the sentence that claimed otherwise was written before
 anything compared the two.
 
-**Bounded again, by a residue term (TEST-10).** Most of that residue was the
-probe's own: its 830 B payload vector was allocated after the baseline, 848 B on
-the ESP32-C3 and 840 B on the nodemcuv2. Taken out, with the deque's chunk
-staircase, both boards leave the same 56 B outside the per-event constants.
-`QueueCost::of()` now charges it as `kResidue`, a platform constant of 4 B an
-event: 64 B at half the budget, 128 B at full, so the model bounds the heap at
-both fill levels whether the 56 B is per queue or per event. The board suite
-`DomoticsCore-Core/test/test_eventbus_heap_board` asserts that bound, and a
-tight one, on each board it is run on.
+**Meant as a bound again, by a residue term (TEST-10); not yet shown on a
+board.** What is measured: most of that residue was the probe's own, its 830 B
+payload vector allocated after the baseline, 848 B on the ESP32-C3 and 840 B on
+the nodemcuv2. Taken out, with the deque's chunk staircase, both weighings leave
+the same 56 B outside the per-event constants. Those weighings date from
+2026-09-19, before `QueuedEvent` gained `countedPending` (2026-09-27): the event
+they weighed was 32 B on an ESP32 and 28 B on an ESP8266.
+
+What is computed: today the compiler gives 36 B on an esp32dev and an esp32c3
+(14 a deque chunk) and 32 B on a nodemcuv2 (16 a chunk), so `kDequeNodeBytes` is
+now a chunk of today's event over its slots, rounded up: 38 B on an ESP32, 33 B
+on an ESP8266, no longer the 33 and 29 weighed. `EventBus.h` asserts it against
+`sizeof(QueuedEvent)` on the measured targets, so the next field added to the
+event does not compile until it is redone. `QueueCost::of()` also charges the
+56 B as `kResidue`, a platform constant of 4 B an event: 64 B at half the
+budget, 128 B at full. Computed from those figures, the model is above the heap
+at both fill levels whether the 56 B is per queue or per event; that the 56 B
+still holds for today's larger event is assumed, not weighed. The default budget
+grows with it, to 26 560 B on an ESP32 and 26 912 B on an ESP8266 (26 272 B and
+26 656 B before), still 32 reference events.
+
+What is still to be done: the board suite
+`DomoticsCore-Core/test/test_eventbus_heap_board` asserts that bound, and that
+the model overstates by no more than its residue term past the staircase, at
+half and full budget. It has not yet been run on an esp32dev, a nodemcuv2 or an
+esp32c3; until it has, the bound is a computation, not a measurement.
 
 ## Consequences
 

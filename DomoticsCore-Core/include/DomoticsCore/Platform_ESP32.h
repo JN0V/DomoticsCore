@@ -574,15 +574,24 @@ private:
  * @brief What this platform's allocator and String cost, for callers that size
  *        a buffer or a queue in bytes.
  *
- * Measured on the xtensa ESP32 and on an ESP32-C3, which agree. The S2 and S3
- * are unmeasured and take a deliberately pessimistic set.
+ * kBlockOverhead and kSsoChars measured on the xtensa ESP32 and on an ESP32-C3,
+ * which agree. kDequeNodeBytes computed from the compiler's sizeof(QueuedEvent);
+ * kEventResidueBytes from a weighing of the older 32 B event. Not yet weighed
+ * together on a board. The S2 and S3 are unmeasured and take a deliberately
+ * pessimistic set.
  */
 #if defined(CONFIG_IDF_TARGET_ESP32) || defined(CONFIG_IDF_TARGET_ESP32C3)
 struct AllocatorShape {
-    static constexpr size_t kDequeNodeBytes = 33;  ///< deque chunk 512 + 16, over 16 elements
+    /// A deque chunk over the events it holds, computed for a 36 B QueuedEvent:
+    /// 14 a chunk, 504 + 16 B, over 14, rounded up. EventBus.h asserts it
+    /// against sizeof(QueuedEvent). The 33 weighed on a board was a 32 B event's.
+    static constexpr size_t kDequeNodeBytes = 38;
     static constexpr size_t kBlockOverhead  = 16;  ///< TLSF header 4 + light poisoning 12
     static constexpr size_t kSsoChars       = 14;  ///< a String this long or shorter allocates nothing
-    static constexpr size_t kEventResidueBytes = 4;  ///< per event: the 56 B a full queue takes beyond its blocks, over 16
+    /// Per event: the 56 B a full queue of 32 B events was weighed to take beyond
+    /// its blocks, over the 16 events of a half-full queue, rounded up. Not yet
+    /// weighed with today's 36 B event.
+    static constexpr size_t kEventResidueBytes = 4;
     static constexpr bool   kMeasured       = true;
 };
 #else
