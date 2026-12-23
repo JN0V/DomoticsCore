@@ -82,6 +82,8 @@ struct StubWifiState {
     unsigned int disconnectAndOffCalls = 0;
     uint8_t apStationCount = 0;
     uint8_t rawStatus = 0;
+    unsigned int setSleepCalls = 0;      // how many times setSleep() was called
+    bool lastSleepEnabled = true;        // modem sleep is on until told otherwise
 };
 
 inline StubWifiState& stubWifiState() {
@@ -178,7 +180,11 @@ inline int32_t getRSSI() { return 0; }
 inline String getMacAddress() { return "00:00:00:00:00:00"; }
 inline void setHostname(const char*) {}
 inline void setAutoReconnect(bool) {}
-inline void setSleep(bool) {}
+inline void setSleep(bool enabled) {
+    auto& s = stubWifiState();
+    ++s.setSleepCalls;
+    s.lastSleepEnabled = enabled;
+}
 inline int16_t scanNetworks(bool) {
     if (stubbedScanResult < 0) return stubbedScanResult;
     return static_cast<int16_t>(stubbedNetworks().size());

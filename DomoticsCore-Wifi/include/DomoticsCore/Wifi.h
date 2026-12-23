@@ -156,10 +156,6 @@ public:
         // Normal STA connection
         HAL::WiFiHAL::setMode(HAL::WiFiHAL::Mode::Station);
         HAL::WiFiHAL::setAutoReconnect(false);
-#ifdef DOMOTICS_WIFI_NO_SLEEP
-        // Measurement build: modem sleep off, to compare upload speed/RTT/retransmissions
-        HAL::WiFiHAL::setSleep(false);
-#endif
         ComponentStatus status = connectToWifi();
         setStatus(status);
         return status;
@@ -954,6 +950,13 @@ private:
         }
         
         DLOG_I(LOG_WIFI, "Connecting to Wifi: %s (heap: %u)", ssid.c_str(), (unsigned)freeHeap);
+#ifdef DOMOTICS_WIFI_NO_SLEEP
+        // Measurement build: modem sleep off, to compare upload speed/RTT/retransmissions.
+        // Here, just before every station attempt, so credentials given at
+        // construction and credentials arriving later (stored settings,
+        // setCredentials(), the WebUI) all connect with sleep off.
+        HAL::WiFiHAL::setSleep(false);
+#endif
         HAL::WiFiHAL::connect(ssid.c_str(), password.c_str());
         
         isConnecting = true;
