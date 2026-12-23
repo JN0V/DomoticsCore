@@ -119,6 +119,12 @@ void OTAComponent::loop() {
         pendingForce = false;
         performCheck(force);
     } else if (shouldCheckNow()) {
+        // Move the next due time on before running: performCheck() returns
+        // early without rescheduling when no update address is configured,
+        // which left the check due on every later loop, erasing whatever the
+        // status said (an install's result included) every few milliseconds.
+        // The paths of performCheck() that reschedule still do, after this.
+        scheduleNextCheck();
         performCheck(false);
     }
 

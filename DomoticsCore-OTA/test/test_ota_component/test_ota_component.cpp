@@ -1139,6 +1139,41 @@ void test_ota_interval_shortened_after_begin_takes_effect() {
     HAL::Platform::resetMillisForTest();
 }
 
+// Issue #387: with no update address the automatic check runs once per
+// interval, not on every loop once it has come due.
+void test_ota_no_url_periodic_check_runs_once_per_interval() {
+    HAL::Platform::setMillisForTest(1000);
+    OTAConfig config;  // checkIntervalMs 3600000, no address
+    config.requireUploadHash = false;
+    OTAComponent ota(config);
+    ota.begin();
+
+    HAL::Platform::advanceMillisForTest(3600001);
+    ota.loop();
+    TEST_ASSERT_EQUAL_STRING("No update URL configured", ota.getLastResult().c_str());
+
+    // A known text, set by a refused upload (wrong SHA-256).
+    const uint8_t firmware[8] = {0xE9, 1, 2, 3, 4, 5, 6, 7};
+    TEST_ASSERT_TRUE(ota.beginUpload(sizeof(firmware),
+        String("deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef")));
+    TEST_ASSERT_TRUE(ota.acceptUploadChunk(firmware, sizeof(firmware)));
+    TEST_ASSERT_FALSE(ota.finalizeUpload());
+    TEST_ASSERT_EQUAL_STRING("SHA256 mismatch", ota.getLastResult().c_str());
+
+    // Until the next interval has passed, the check does not run again.
+    HAL::Platform::advanceMillisForTest(3600000 - 100);
+    ota.loop();
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("SHA256 mismatch", ota.getLastResult().c_str(),
+        "the automatic check ran again before its interval");
+
+    // An interval after the last one, it runs once more.
+    HAL::Platform::advanceMillisForTest(100);
+    ota.loop();
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("No update URL configured", ota.getLastResult().c_str(),
+        "the automatic check stopped running altogether");
+    HAL::Platform::resetMillisForTest();
+}
+
 // ============================================================================
 // Main
 // ============================================================================
@@ -1235,6 +1270,7 @@ int main(int argc, char** argv) {
     RUN_TEST(test_ota_check_interval_config);
     RUN_TEST(test_ota_interval_switched_on_after_begin_waits_its_period);
     RUN_TEST(test_ota_interval_shortened_after_begin_takes_effect);
+    RUN_TEST(test_ota_no_url_periodic_check_runs_once_per_interval);
 
     return UNITY_END();
 }
