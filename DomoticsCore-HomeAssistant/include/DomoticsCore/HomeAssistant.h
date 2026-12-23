@@ -545,6 +545,11 @@ public:
     // ========== Configuration ==========
     
     void setConfig(const HAConfig& cfg) {
+        // The topic this component holds, handed back unchanged, keeps what it
+        // was: SystemPersistence passes getConfig() back at every boot, and a
+        // topic generated here would otherwise come back as the application's.
+        const bool handedBackAsHeld =
+            strncmp(cfg.availabilityTopic, config.availabilityTopic, HA::MAX_AVAIL_TOPIC) == 0;
         config = cfg;
         // "Named" is decided by what the caller HANDED us, before this function
         // generates a topic of its own. The WebUI clears the field so the topic
@@ -554,7 +559,8 @@ public:
         // named one either, or SystemPersistence's getConfig()/setConfig()
         // round trip would make every boot look like an application choice.
         const bool cameInNamed = (config.availabilityTopic[0] != '\0') &&
-                                 strcmp(config.availabilityTopic, adoptedFromWill_) != 0;
+                                 (handedBackAsHeld ? availabilityTopicNamed
+                                                   : strcmp(config.availabilityTopic, adoptedFromWill_) != 0);
         availabilityTopicNamed = cameInNamed;
         if (config.availabilityTopic[0] == '\0') {
             int written = snprintf(config.availabilityTopic, HA::MAX_AVAIL_TOPIC,

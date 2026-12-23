@@ -96,6 +96,73 @@ struct Boot {
     ~Boot() { core.shutdown(); }
 };
 
+// The firmware built with the Last Will off; the rest as compiledMqtt().
+MQTTConfig willOffMqtt() {
+    MQTTConfig m = Boot::compiledMqtt();
+    m.enableLWT = false;
+    return m;
+}
+
+/// The same boot as Boot, with an application whose code names the
+/// HomeAssistant availability topic.
+struct NamedTopicBoot {
+    Core core;
+    SystemConfig config;
+    WebUIProviders providers;
+    WifiComponent* wifi = nullptr;
+    StorageComponent* storage = nullptr;
+    MQTTComponent* mqtt = nullptr;
+    HomeAssistant::HomeAssistantComponent* ha = nullptr;
+
+    explicit NamedTopicBoot(const char* availabilityTopic) {
+        config.deviceName = "Compiled";
+        config.enableStorage = config.enableWebUI = config.enableMQTT = true;
+        config.enableNTP = config.enableOTA = config.enableHomeAssistant = true;
+
+        auto w = std::make_unique<WifiComponent>(String(""), String(""));
+        wifi = w.get(); core.addComponent(std::move(w));
+        StorageConfig sc; sc.namespace_name = "roundtrip";
+        auto s = std::make_unique<StorageComponent>(sc);
+        storage = s.get(); core.addComponent(std::move(s));
+        SystemInfoConfig si; si.deviceName = config.deviceName;
+        core.addComponent(std::make_unique<SystemInfoComponent>(si));
+        core.addComponent(std::make_unique<WebUIComponent>());
+        auto m = std::make_unique<MQTTComponent>(Boot::compiledMqtt());
+        mqtt = m.get(); core.addComponent(std::move(m));
+        core.addComponent(std::make_unique<NTPComponent>());
+        core.addComponent(std::make_unique<OTAComponent>());
+        HomeAssistant::HAConfig hcfg;
+        HomeAssistant::HA::setField(hcfg.nodeId, "compiled_node", sizeof(hcfg.nodeId));
+        HomeAssistant::HA::setField(hcfg.availabilityTopic, availabilityTopic,
+                                    sizeof(hcfg.availabilityTopic));
+        auto h = std::make_unique<HomeAssistant::HomeAssistantComponent>(hcfg);
+        ha = h.get(); core.addComponent(std::move(h));
+
+        core.begin();
+        loadAllConfigs(core, config, wifi);
+        setupWebUIProviders(core, config, providers, wifi, nullptr);
+    }
+
+    ~NamedTopicBoot() { core.shutdown(); }
+};
+
+// The newest discovery document published for the sensor "s1" after a
+// connection event. The subscription captures nothing from this frame.
+String g_lastDiscovery;
+
+String discoveryAfterConnect(Core& core) {
+    g_lastDiscovery = "";
+    uint32_t sub = core.on<MQTTPublishEvent>(DomoticsCore::MQTTEvents::EVENT_PUBLISH,
+        [](const MQTTPublishEvent& ev) {
+            String topic(ev.topic);
+            if (topic.indexOf("/s1/config") >= 0) g_lastDiscovery = ev.payload;
+        });
+    core.emit<bool>(DomoticsCore::MQTTEvents::EVENT_CONNECTED, true);
+    for (int i = 0; i < 10; i++) core.loop();
+    core.getEventBus().unsubscribe(sub);
+    return g_lastDiscovery;
+}
+
 }  // namespace
 
 // Flash outlives a reboot; the stub's contents outlive an instance only when asked.
@@ -259,6 +326,117 @@ void test_ota_card_edits_survive_a_reboot() {
     TEST_ASSERT_FALSE(next.ota->getConfig().autoReboot);
 }
 
+// --- the Last Will topic on the MQTT card, and who owns it ----------------------
+
+// Generated topic, edit saved.
+// Given an application built with the Last Will off and no availability topic
+//       (Boot with enableLWT false; HomeAssistant's HAConfig names none),
+// When it has booted (core.begin, the loaders, the providers) and a person
+//      sets the Last Will topic to "probe/will" on the MQTT card,
+// Then the page answers success and "probe/will" is stored.
+//
+// Clauses, each with what fails if a change gets it wrong:
+// - Last Will off: willOffMqtt() (setup);
+// - no availability topic named: Boot's HAConfig leaves it empty (setup);
+// - booted: Boot runs loadAllConfigs, whose HomeAssistant loader is the
+//   setConfig pass-through the bug lives in (setup);
+// - the page answers success: first assertion, on the response;
+// - "probe/will" stored: the "mqtt_lwt_topic" key in Storage reads it;
+// - and applied: the MQTT component's will topic is "probe/will".
+// Cheapest wrong change: answering success without applying the edit, which
+// fails the stored-value assertion.
+void test_a_will_topic_edit_is_saved_when_the_availability_topic_was_generated() {
+    Boot b(willOffMqtt());
+    TEST_ASSERT_NOT_NULL(b.providers.mqtt);
+
+    const String response = b.post(b.providers.mqtt, "mqtt_settings", "lwt_topic", "probe/will");
+
+    TEST_ASSERT_TRUE_MESSAGE(succeeded(response),
+        "the page refused the Last Will topic though no topic was named in the code");
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("probe/will",
+        b.storage->getString("mqtt_lwt_topic", "<nothing stored>").c_str(),
+        "the edit was answered with success but not stored");
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("probe/will", b.mqtt->getConfig().lwtTopic.c_str(),
+        "the edit was answered with success but not applied");
+}
+
+// Will turned on first.
+// Given that same application (Last Will off, no availability topic, booted),
+// When a person turns the Last Will on and then sets its topic to
+//      "probe/will" on the MQTT card,
+// Then the page answers success, "probe/will" is stored, and after the next
+//      connection HomeAssistant's discovery documents name "probe/will".
+//
+// Clauses, each with what fails if a change gets it wrong:
+// - same application: Boot(willOffMqtt()) (setup), one sensor so there is a
+//   discovery document to read;
+// - Last Will turned on first: the "lwt_enabled" post, checked to succeed;
+// - the topic edit answers success: the first assertion on its response;
+// - "probe/will" stored: the "mqtt_lwt_topic" key in Storage;
+// - after the next connection: a connection event, then the sensor's
+//   discovery document parsed; its "avty_t" is "probe/will";
+// - the will stays there after that connection: the MQTT component's will
+//   topic is still "probe/will".
+// Cheapest wrong change: accepting and storing the edit while HomeAssistant
+// keeps its generated topic, which fails the "avty_t" assertion.
+void test_a_will_turned_on_then_edited_reaches_the_discovery_documents() {
+    Boot b(willOffMqtt());
+    TEST_ASSERT_NOT_NULL(b.providers.mqtt);
+    b.ha->addSensor("s1", "Sensor 1");
+
+    TEST_ASSERT_TRUE_MESSAGE(succeeded(b.post(b.providers.mqtt, "mqtt_settings", "lwt_enabled", "true")),
+        "the page refused to turn the Last Will on");
+    const String response = b.post(b.providers.mqtt, "mqtt_settings", "lwt_topic", "probe/will");
+
+    TEST_ASSERT_TRUE_MESSAGE(succeeded(response),
+        "the page refused the Last Will topic though no topic was named in the code");
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("probe/will",
+        b.storage->getString("mqtt_lwt_topic", "<nothing stored>").c_str(),
+        "the edit was answered with success but not stored");
+
+    const String payload = discoveryAfterConnect(b.core);
+    TEST_ASSERT_FALSE_MESSAGE(payload.isEmpty(), "no discovery document was published after the connection");
+    JsonDocument doc;
+    TEST_ASSERT_EQUAL_MESSAGE(DeserializationError::Ok, deserializeJson(doc, payload.c_str()).code(),
+                              "the discovery document is not valid JSON");
+    const char* avty = doc["avty_t"];
+    TEST_ASSERT_NOT_NULL_MESSAGE(avty, "the discovery document advertises no availability topic");
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("probe/will", avty,
+        "the discovery documents do not name the Last Will topic the page saved");
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("probe/will", b.mqtt->getConfig().lwtTopic.c_str(),
+        "the Last Will left the topic the page saved");
+}
+
+// Topic named in the code, still refused.
+// Given an application whose code names the availability topic
+//       "site/panel/alive" (HAConfig handed to the HomeAssistant constructor),
+// When a person sets the Last Will topic to "probe/will" on the MQTT card,
+// Then the page refuses and nothing is stored.
+//
+// Clauses, each with what fails if a change gets it wrong:
+// - the code names the topic: NamedTopicBoot("site/panel/alive") (setup),
+//   booted through the same loaders as Boot;
+// - the page refuses: first assertion, the response is not success;
+// - nothing stored: no "mqtt_lwt_topic" in Storage is "probe/will";
+// - nothing applied: the MQTT will stays on "site/panel/alive".
+// Cheapest wrong change: never marking any topic as the application's,
+// which accepts the edit and fails the first assertion.
+void test_a_will_topic_edit_is_refused_when_the_code_names_the_availability_topic() {
+    NamedTopicBoot b("site/panel/alive");
+    TEST_ASSERT_NOT_NULL(b.providers.mqtt);
+
+    const String response = b.providers.mqtt->handleWebUIRequest(String("mqtt_settings"),
+        String("/api/ui/action"), String("POST"), fieldValue("lwt_topic", "probe/will"));
+
+    TEST_ASSERT_FALSE_MESSAGE(succeeded(response),
+        "the page accepted a Last Will topic the application's code names");
+    TEST_ASSERT_NOT_EQUAL_MESSAGE(0, strcmp("probe/will",
+        b.storage->getString("mqtt_lwt_topic", "<nothing stored>").c_str()),
+        "the edit was refused but stored anyway");
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("site/panel/alive", b.mqtt->getConfig().lwtTopic.c_str(),
+        "the edit was refused but the Last Will moved anyway");
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_the_fixture_persists_across_boots);
@@ -273,5 +451,8 @@ int main(int, char**) {
     RUN_TEST(test_mqtt_card_edits_survive_a_reboot);
     RUN_TEST(test_ha_card_edits_survive_a_reboot);
     RUN_TEST(test_ota_card_edits_survive_a_reboot);
+    RUN_TEST(test_a_will_topic_edit_is_saved_when_the_availability_topic_was_generated);
+    RUN_TEST(test_a_will_turned_on_then_edited_reaches_the_discovery_documents);
+    RUN_TEST(test_a_will_topic_edit_is_refused_when_the_code_names_the_availability_topic);
     return UNITY_END();
 }
