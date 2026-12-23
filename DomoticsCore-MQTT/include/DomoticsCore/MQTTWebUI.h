@@ -253,7 +253,7 @@ public:
                     // be undone at the next connection. Otherwise HomeAssistant
                     // adopts the will's topic, so the edit stands.
                     if (mqtt->isLwtTopicOwned()) {
-                        return "{\"success\":false,\"error\":\"The Last Will topic is managed by the HomeAssistant component: set its availability topic instead\"}";
+                        return "{\"success\":false,\"error\":\"The Last Will topic is set in the application's code (the HomeAssistant availability topic): it cannot be changed from this page\"}";
                     }
                     cfg.lwtTopic = value;
                 } else if (field == "lwt_message") {
