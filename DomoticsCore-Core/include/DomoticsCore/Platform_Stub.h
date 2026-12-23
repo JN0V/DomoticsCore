@@ -913,6 +913,7 @@ public:
 struct AllocatorShape {
     static constexpr size_t kDequeNodeBytes = 80;
     static constexpr size_t kBlockOverhead  = 24;
+    static constexpr size_t kBlockAlign     = 4;
     static constexpr size_t kSsoChars       = 10;
     static constexpr bool   kMeasured       = false;
 };

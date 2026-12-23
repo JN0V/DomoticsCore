@@ -543,11 +543,19 @@ public:
  * @brief What this platform's allocator and String cost, for callers that size
  *        a buffer or a queue in bytes.
  *
- * Measured on a nodemcuv2, not derived.
+ * Weighed on a nodemcuv2 (2026-12-23, test_eventbus_heap_board): half and full
+ * queues of reference events took exactly what these constants charge, past
+ * the deque's chunk staircase.
  */
 struct AllocatorShape {
-    static constexpr size_t kDequeNodeBytes = 29;  ///< deque chunk 512 over 18 elements, rounded up
-    static constexpr size_t kBlockOverhead  = 8;   ///< umm header, no poisoning
+    /// A deque chunk over the events it holds, for a 32 B QueuedEvent: 16 a
+    /// chunk, 512 B in a 520 B block, over 16, rounded up. EventBus.h asserts it
+    /// against sizeof(QueuedEvent).
+    static constexpr size_t kDequeNodeBytes = 33;
+    /// umm_malloc: a 4 B header, and the block rounded up to its 8 B units, so
+    /// a 770 B payload takes 776 B and a 16 B String buffer 24 B.
+    static constexpr size_t kBlockOverhead  = 4;
+    static constexpr size_t kBlockAlign     = 8;
     static constexpr size_t kSsoChars       = 10;  ///< a String this long or shorter allocates nothing
     static constexpr bool   kMeasured       = true;
 };
