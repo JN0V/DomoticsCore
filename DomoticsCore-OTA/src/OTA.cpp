@@ -102,8 +102,6 @@ ComponentStatus OTAComponent::begin() {
 }
 
 void OTAComponent::loop() {
-    const unsigned long now = HAL::Platform::getMillis();
-
     if (pendingUrlUpdate) {
         const bool force = pendingUrlForce;
         const String url = pendingUrl;
@@ -129,6 +127,11 @@ void OTAComponent::loop() {
     }
 
     if (state == State::RebootPending && config.autoReboot) {
+        // Read the clock here, after the work above: an install in this very
+        // loop stamps stateChangeMillis later than a time read at the top of
+        // the loop, and the unsigned difference then wraps to a huge value,
+        // restarting at once instead of two seconds later.
+        const unsigned long now = HAL::Platform::getMillis();
         if (now - stateChangeMillis > 2000UL) {  // 2 seconds to allow final UI update
             DLOG_I(LOG_OTA, "Rebooting to apply firmware update");
             HAL::Platform::delayMs(100);
