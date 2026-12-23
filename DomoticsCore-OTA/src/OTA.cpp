@@ -11,6 +11,9 @@ using namespace DomoticsCore::Components;
 
 namespace {
 
+// The status after an install whose reboot is left to a person.
+const char* const kAppliedAwaitingReboot = "Update applied. Reboot to finish.";
+
 String toHex(const uint8_t* data, size_t len) {
     static const char* hex = "0123456789ABCDEF";
     String out;
@@ -123,7 +126,15 @@ void OTAComponent::loop() {
         // status said (an install's result included) every few milliseconds.
         // The paths of performCheck() that reschedule still do, after this.
         scheduleNextCheck();
-        performCheck(false);
+        // With no update address the automatic check has nothing to fetch and
+        // only writes "No update URL configured". After an install with the
+        // reboot left to a person, that text replaced the message asking for
+        // the restart within the hour (#408): leave the message in place until
+        // the restart. A check asked by hand still answers.
+        const bool noAddress = config.manifestUrl.isEmpty() && config.updateUrl.isEmpty();
+        if (!(noAddress && lastResult == kAppliedAwaitingReboot)) {
+            performCheck(false);
+        }
     }
 
     if (state == State::RebootPending && config.autoReboot) {
@@ -729,7 +740,7 @@ bool OTAComponent::finalizeUpdateOperation(const String& source, bool autoReboot
         DLOG_I(LOG_OTA, "%s complete. Reboot scheduled in 2s.", source.c_str());
     } else {
         transition(State::Idle, source + " complete");
-        lastResult = "Update applied. Reboot to finish.";
+        lastResult = kAppliedAwaitingReboot;
         DLOG_I(LOG_OTA, "%s complete. Manual reboot required.", source.c_str());
     }
 
