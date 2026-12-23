@@ -29,10 +29,7 @@ private:
             selected = 0;
             if (enabled) {
                 led->enableLED(selected, true);
-                led->setLED(selected, LEDColor::White(), brightness);
-                if (effect != LEDEffect::Solid) {
-                    led->setLEDEffect(selected, effect, 1000);
-                }
+                applyOutput();
             } else {
                 led->setLED(selected, LEDColor::Off(), 0);
                 led->enableLED(selected, false);
@@ -44,11 +41,14 @@ private:
     // Drive the selected LED's output to the page's state: off stays dark
     // whatever the effect (setLEDEffect would switch it on); on is white at
     // the page's brightness with its effect. setLED clears the effect, so
-    // the effect is applied after it.
+    // the effect is applied after it. At brightness 0 the LED stays dark:
+    // setLEDEffect lifts a brightness of 0 to the LED's maximum, so the
+    // effect is not started then; the page keeps it and starts it again
+    // when the brightness is raised.
     void applyOutput() {
         if (enabled) {
             led->setLED(selected, LEDColor::White(), brightness);
-            if (effect != LEDEffect::Solid) {
+            if (effect != LEDEffect::Solid && brightness > 0) {
                 led->setLEDEffect(selected, effect, 1000);
             }
         } else {
