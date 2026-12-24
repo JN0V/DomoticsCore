@@ -359,7 +359,13 @@ inline void loadMQTTConfig(Core& core, const SystemConfig& config) {
     mqttConfig.enableLWT = storage->getBool("mqtt_lwt_en", mqttConfig.enableLWT);
     mqttConfig.lwtTopic = storedOr(storage, "mqtt_lwt_topic", mqttConfig.lwtTopic);
     mqttConfig.lwtMessage = storage->getString("mqtt_lwt_msg", mqttConfig.lwtMessage);
-    
+
+    // MQTT switched off and stored so: off from this boot on. The component's
+    // begin() ran before this and, with WiFi already up, may have opened a
+    // session; setConfig() would keep a live session on, so it is closed first.
+    if (!mqttConfig.enabled) {
+        mqtt->switchOff();
+    }
     mqtt->setConfig(mqttConfig);
     DLOG_I(LOG_PERSISTENCE, "Loaded MQTT config: enabled=%d, broker=%s:%d", 
            mqttConfig.enabled, mqttConfig.broker.c_str(), mqttConfig.port);

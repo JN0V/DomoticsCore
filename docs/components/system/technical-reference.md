@@ -1,14 +1,14 @@
 <!-- workline
 sources: [DomoticsCore-System/include/DomoticsCore/System.h, DomoticsCore-System/include/DomoticsCore/SystemConfig.h, DomoticsCore-System/include/DomoticsCore/SystemPersistence.h, DomoticsCore-System/include/DomoticsCore/SystemTelemetry.h, DomoticsCore-System/include/DomoticsCore/SystemWebUISetup.h, DomoticsCore-System/library.json]
 checked: 5adaa1e
-judged: 3d44cff
+judged: 6f02f00
 verified: agent:documentalist
 -->
 # DomoticsCore-System -- Technical Reference
 
 > **All development MUST comply with the [DomoticsCore Constitution](../../../.specify/memory/constitution.md).**
 
-This document is the exhaustive API and behavior reference for the `DomoticsCore-System` component (v1.12.0). It covers every public class, struct, enum, method, configuration field, LED pattern, state transition, persistence key, event orchestration rule, and WebUI integration detail.
+This document is the exhaustive API and behavior reference for the `DomoticsCore-System` component (v1.12.1). It covers every public class, struct, enum, method, configuration field, LED pattern, state transition, persistence key, event orchestration rule, and WebUI integration detail.
 
 **Last verified against source:** 2026-03-10
 
@@ -304,6 +304,8 @@ The `setupEventOrchestration()` method wires inter-component events using the Co
 
 When the `WifiEvents::EVENT_STA_CONNECTED` event fires with a `true` payload, the System calls `mqttComp->connect()` to trigger MQTT connection. If WiFi is already connected at orchestration setup time, the MQTT connection is triggered immediately.
 
+Both are asked only while MQTT is on (`getConfig().enabled`). MQTT switched off — in the settings card, or stored off by it — stays off when WiFi is lost and comes back, and after a reboot: the WiFi event opens no session, and the page and Storage keep saying off until the card switches MQTT on again. An application that calls `connect()` itself still connects.
+
 ### NTP Event Logging
 
 When `NTPEvents::EVENT_SYNCED` fires, the System logs `"NTP time synchronized"`.
@@ -514,7 +516,7 @@ The **NTP**, **OTA** and **RemoteConsole** WebUI providers require an additional
 
 Every field a settings card edits is saved and loaded back at the next boot:
 
-- **MQTT**: broker, port, username, password, client id, enabled, TLS, and the Last Will's enabled flag, topic and message. A stored value wins over the firmware's: a device whose card was saved with TLS off stays off after a firmware that sets `mqttUseTLS`, until the card turns it on. The CA is never stored; it always comes from the firmware.
+- **MQTT**: broker, port, username, password, client id, enabled, TLS, and the Last Will's enabled flag, topic and message. A stored value wins over the firmware's: a device whose card was saved with TLS off stays off after a firmware that sets `mqttUseTLS`, until the card turns it on. A stored `mqtt_enabled` of `false` is applied as MQTT switched off: the component's `begin()` runs before the stored settings are read and, with WiFi already up, may open a session; `loadMQTTConfig()` closes it (`switchOff()`) before applying the configuration, so the device is off the broker once `System::begin()` returns. The CA is never stored; it always comes from the firmware.
 - **Home Assistant**: node id, device name, discovery prefix, manufacturer, model and suggested area. `swVersion` has no field on the card; it is loaded from `ha_sw_ver` when present.
 - **OTA**: firmware URL and auto-reboot.
 - **SystemInfo**: the device name, which also updates the WebUI's copy so the page header follows it at once.

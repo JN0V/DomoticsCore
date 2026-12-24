@@ -363,6 +363,7 @@ void setAvailable(bool available);
 ```cpp
 void publishDiscovery();
 void removeDiscovery();
+void retireDiscovery();   // before a rename: clears the old documents, paced from loop()
 void republishEntity(const String& id);
 ```
 

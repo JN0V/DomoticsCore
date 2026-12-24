@@ -1,7 +1,7 @@
 <!-- workline
 sources: [DomoticsCore-MQTT/include/DomoticsCore/MQTT.h, DomoticsCore-MQTT/include/DomoticsCore/MQTTEvents.h, DomoticsCore-MQTT/include/DomoticsCore/MQTTWebUI.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_ESP32.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_ESP8266.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_HAL.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_Stub.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_impl.h]
 checked: e927998
-judged: 1fb33aa
+judged: b9af251
 verified: agent:documentalist
 -->
 # DomoticsCore-MQTT -- Technical Reference
@@ -103,7 +103,10 @@ Leaves the broker and clears `config.enabled`, so neither `setConfig()` nor the 
 `loop()` brings the device back. Unlike `disconnect()`, it also covers a link the broker has
 already dropped before `loop()` noticed it: the loss is announced there (`Connection lost`,
 `mqtt/disconnected`) and the state moves to `Disconnected`. The settings page's "Enabled" switch
-calls it when switched off.
+calls it when switched off. Off holds across a WiFi cut and a reboot when the component runs in a `System`: the System asks
+for no connection when WiFi connects while `config.enabled` is false, and a stored `mqtt_enabled`
+of `false` is applied at start through `switchOff()`, which closes a session `begin()` may have
+opened with WiFi already up. `connect()` called directly still connects.
 
 ```cpp
 void resetReconnect();
@@ -190,7 +193,7 @@ Replaces the current configuration, normalised the way the constructor normalise
 
 Everything the connection carries — broker, port, TLS, keep-alive, credentials, client id and the Last Will fields — is read at connect time, so a configuration applied after `begin()` (which is when persistence applies it) reaches the next session. If one of those fields changes while `Connected` — or while a connection attempt is under way — the next `loop()` closes the session cleanly and opens a new one; other fields change nothing on the wire. A changed `useTLS` or `caCert` rebuilds the client in `loop()` before that reconnection, never from `connect()`, which may run on the web server's task.
 
-**Critical behavior**: if the component is currently `Connected` and the new config has `enabled = false`, the `enabled` flag is forcibly preserved to `true` to prevent silently dropping messages on an active connection. Also refreshes the PubSubClient server pointer after config change.
+**Critical behavior**: if the component is currently `Connected` and the new config has `enabled = false`, the `enabled` flag is forcibly preserved to `true` to prevent silently dropping messages on an active connection. To switch MQTT off, call `switchOff()` first: the state is then no longer `Connected`, and `enabled = false` stands. Also refreshes the PubSubClient server pointer after config change.
 
 ```cpp
 const MQTTConfig& getConfig() const;
