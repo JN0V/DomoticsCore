@@ -201,7 +201,7 @@ The internal `ManifestInfo` struct captures `version`, `url`, `sha256`, `signatu
 
 ### 2. Direct URL Update
 
-When only `updateUrl` is configured (no manifest), `performCheck()` uses the URL directly without version comparison. With `autoReboot` off, once a firmware is installed (from that URL, a URL given to `triggerUpdateFromUrl()`, or an upload) and waits a manual reboot, later checks, periodic or asked by hand (`triggerImmediateCheck()`, forced or not, as the WebUI's "Check for Updates" and `POST /api/ota/check` do), download and write nothing more: the status keeps `"Update applied. Reboot to finish."` until the restart, after which checks run as on any start. A failed download is tried again at the next check; an upload and `triggerUpdateFromUrl()` still install. With a manifest, checks are as before.
+When only `updateUrl` is configured (no manifest), `performCheck()` uses the URL directly without version comparison. With `autoReboot` off, once a firmware is installed (from that URL, a URL given to `triggerUpdateFromUrl()`, or an upload) and waits a manual reboot, later checks, periodic or asked by hand (`triggerImmediateCheck()`, forced or not, as the WebUI's "Check for Updates" and `POST /api/ota/check` do), download and write nothing more: the status keeps `"Update applied. Reboot to finish."` until the restart, after which checks run as on any start. A failed download is tried again at the next check; an upload and `triggerUpdateFromUrl()` still install. Such an install replaces the restart message whatever its outcome: if it fails (`"Download failed"`), the next check downloads and installs again, then the checks are quiet until the restart. With a manifest, checks are as before.
 
 ### 3. Manual Upload
 
