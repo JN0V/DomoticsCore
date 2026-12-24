@@ -722,6 +722,7 @@ The following functions are available in the `DomoticsCore::HAL::Platform` names
 | **getFlashSize** | `uint32_t getFlashSize()` | Flash chip size in bytes. |
 | **getSketchSize** | `uint32_t getSketchSize()` | Size of the uploaded sketch (program) in bytes. Read once per boot on ESP32, where the Arduino core computes it by verifying the whole running image through ESP-IDF's single `bootloader_mmap` slot — the slot an OTA commit needs at the same time. |
 | **getFreeSketchSpace** | `uint32_t getFreeSketchSpace()` | Free space available for OTA updates in bytes. |
+| **getSketchMD5** | `String getSketchMD5()` | MD5 of the running firmware image, as hex. Hashes the whole image; read once per boot on ESP32 (it maps the image as `getSketchSize()` does), at a component's `begin()`. Empty on the stub unless a test sets `sketchMD5ForTest`. |
 | **getResetReason** | `ResetReason getResetReason()` | Returns the platform-agnostic reset reason (see ResetReason enum below). |
 | **getResetReasonString** | `String getResetReasonString(ResetReason)` | Human-readable string for a reset reason value. |
 | **wasUnexpectedReset** | `bool wasUnexpectedReset(ResetReason)` | Returns `true` if the reset was caused by a crash (Panic, watchdog, brownout). |

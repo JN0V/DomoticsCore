@@ -620,6 +620,17 @@ inline uint32_t getFreeSketchSpace() {
     return 0;
 }
 
+/**
+ * @brief MD5 of the running firmware image (stub)
+ *
+ * Empty unless a test sets sketchMD5ForTest: the firmware a native test
+ * "runs", which it changes to stand for a firmware flashed over the cable.
+ */
+inline String sketchMD5ForTest;
+inline String getSketchMD5() {
+    return sketchMD5ForTest;
+}
+
 // =============================================================================
 // Stub-Specific: Reset Reason
 // =============================================================================
