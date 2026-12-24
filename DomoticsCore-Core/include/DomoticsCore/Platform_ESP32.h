@@ -189,18 +189,6 @@ inline uint32_t getFreeSketchSpace() {
     return ESP.getFreeSketchSpace();
 }
 
-/**
- * @brief MD5 of the running firmware image, as hex, for ESP32
- *
- * Hashes the whole running image, its size through ESP.getSketchSize() and so
- * the single bootloader_mmap slot an OTA commit needs too (BUG-91): read it
- * once, at a component's begin(), before any upload can start.
- */
-inline String getSketchMD5() {
-    static const String md5 = ESP.getSketchMD5();
-    return md5;
-}
-
 // =============================================================================
 // ESP32-Specific: Reset Reason
 // =============================================================================

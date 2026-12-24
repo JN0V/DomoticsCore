@@ -169,15 +169,6 @@ private:
     bool runningRecordLoaded = false;
     String runningFromUrl;
     String runningFingerprint;
-    // The running image the record was bound to (HAL::Platform::getSketchMD5()
-    // at the first check after its restart): a firmware flashed since over
-    // the cable, which leaves the record, is not taken for it.
-    String runningImage;
-    String runningImageNow;  // HAL::Platform::getSketchMD5(), read once
-    bool runningImageRead = false;
-    bool runningImageChecked = false;
-    bool runningImageMatches = false;
-    bool recordWrittenThisBoot = false;
 
     // Pluggable providers (unset by default)
     ManifestFetcher manifestFetcher = nullptr;
@@ -185,7 +176,6 @@ private:
 
     // Helpers
     void loadRunningRecord();
-    bool runningImageIsRecorded();
     void recordInstall(const String& url, const String& fingerprint);
     bool fingerprintFromUrl(const String& url, String& outFingerprint);
     void scheduleNextCheck(uint32_t delayMs = 0);

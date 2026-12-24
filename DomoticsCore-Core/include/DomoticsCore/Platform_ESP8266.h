@@ -202,16 +202,6 @@ inline uint32_t getFreeSketchSpace() {
     return ESP.getFreeSketchSpace();
 }
 
-/**
- * @brief MD5 of the running firmware image, as hex, for ESP8266
- *
- * Hashes the whole running image the first time (the core keeps the result),
- * so it tells the firmware that runs from another one flashed since.
- */
-inline String getSketchMD5() {
-    return ESP.getSketchMD5();
-}
-
 // =============================================================================
 // ESP8266-Specific: Reset Reason
 // =============================================================================

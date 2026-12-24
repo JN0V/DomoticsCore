@@ -45,29 +45,25 @@ private:
 };
 
 // #454: the record of the last firmware committed, kept across a restart:
-// the address it came from (empty for an upload), its fingerprint, and the
-// identity of the running image it became (HAL::Platform::getSketchMD5(),
-// empty until the first check after the restart binds it). Written on each
-// commit and once at that binding, so it costs no flash wear of its own.
+// the address it came from (empty for an upload) and its fingerprint.
+// Written on each commit only, so it costs no flash wear of its own.
 #if DOMOTICS_PLATFORM_ESP32
 const char* const kRecordNamespace = "dc_ota";
 
-bool readInstallRecord(String& url, String& fingerprint, String& image) {
+bool readInstallRecord(String& url, String& fingerprint) {
     Preferences prefs;
     if (!prefs.begin(kRecordNamespace, false)) return false;
     url = prefs.getString("url", "");
     fingerprint = prefs.getString("fp", "");
-    image = prefs.getString("img", "");
     prefs.end();
     return true;
 }
 
-bool writeInstallRecord(const String& url, const String& fingerprint, const String& image) {
+bool writeInstallRecord(const String& url, const String& fingerprint) {
     Preferences prefs;
     if (!prefs.begin(kRecordNamespace, false)) return false;
     prefs.putString("url", url);
     prefs.putString("fp", fingerprint);
-    prefs.putString("img", image);
     prefs.end();
     return true;
 }
@@ -86,26 +82,23 @@ bool mountRecordFs() {
     return ok;
 }
 
-bool readInstallRecord(String& url, String& fingerprint, String& image) {
+bool readInstallRecord(String& url, String& fingerprint) {
     if (!mountRecordFs() || !LittleFS.exists(kRecordPath)) return false;
     File file = LittleFS.open(kRecordPath, "r");
     if (!file) return false;
     url = file.readStringUntil('\n');
     fingerprint = file.readStringUntil('\n');
-    image = file.readStringUntil('\n');
     file.close();
     return true;
 }
 
-bool writeInstallRecord(const String& url, const String& fingerprint, const String& image) {
+bool writeInstallRecord(const String& url, const String& fingerprint) {
     if (!mountRecordFs()) return false;
     File file = LittleFS.open(kRecordPath, "w");
     if (!file) return false;
     file.print(url);
     file.print('\n');
     file.print(fingerprint);
-    file.print('\n');
-    file.print(image);
     file.print('\n');
     file.close();
     return true;
@@ -115,19 +108,16 @@ bool writeInstallRecord(const String& url, const String& fingerprint, const Stri
 // restart on a board.
 String stubRecordUrl;
 String stubRecordFingerprint;
-String stubRecordImage;
 
-bool readInstallRecord(String& url, String& fingerprint, String& image) {
+bool readInstallRecord(String& url, String& fingerprint) {
     url = stubRecordUrl;
     fingerprint = stubRecordFingerprint;
-    image = stubRecordImage;
     return true;
 }
 
-bool writeInstallRecord(const String& url, const String& fingerprint, const String& image) {
+bool writeInstallRecord(const String& url, const String& fingerprint) {
     stubRecordUrl = url;
     stubRecordFingerprint = fingerprint;
-    stubRecordImage = image;
     return true;
 }
 #endif
@@ -217,19 +207,6 @@ ComponentStatus OTAComponent::begin() {
     pendingUrl.clear();
     pendingUrlSha256.clear();
     installAwaitingReboot = false;
-    // #454: the running image's identity, for the update address's checks.
-    // Read now, before any upload can start: on ESP32 it maps the running
-    // image through the slot an OTA commit needs too (BUG-91).
-    // The record of an install that restarted onto its firmware is bound to
-    // that image now, at the first start after it.
-    if (!config.updateUrl.isEmpty()) {
-        if (!runningImageRead) {
-            runningImageNow = HAL::Platform::getSketchMD5();
-            runningImageRead = true;
-        }
-        loadRunningRecord();
-        if (!runningFromUrl.isEmpty()) runningImageIsRecorded();
-    }
     uploadSession = UploadSession{};
     progress = 0.0f;
     downloadedBytes = 0;
@@ -684,8 +661,7 @@ bool OTAComponent::performCheck(bool force) {
         // still install. Before that firmware runs (a first install, a failed
         // one, another address) the check installs at once, as before.
         loadRunningRecord();
-        if (!force && !runningFingerprint.isEmpty() && runningFromUrl == config.updateUrl &&
-            runningImageIsRecorded()) {
+        if (!force && !runningFingerprint.isEmpty() && runningFromUrl == config.updateUrl) {
             String served;
             if (!fingerprintFromUrl(config.updateUrl, served)) {
                 scheduleNextCheck();
@@ -719,49 +695,17 @@ bool OTAComponent::performCheck(bool force) {
 void OTAComponent::loadRunningRecord() {
     if (runningRecordLoaded) return;
     runningRecordLoaded = true;
-    if (!readInstallRecord(runningFromUrl, runningFingerprint, runningImage)) {
+    if (!readInstallRecord(runningFromUrl, runningFingerprint)) {
         runningFromUrl.clear();
         runningFingerprint.clear();
-        runningImage.clear();
     }
-}
-
-bool OTAComponent::runningImageIsRecorded() {
-    // Once per boot: is the running image the one the record was bound to?
-    if (runningImageChecked) return runningImageMatches;
-    runningImageChecked = true;
-    if (!runningImageRead) {  // the update address set after begin()
-        runningImageNow = HAL::Platform::getSketchMD5();
-        runningImageRead = true;
-    }
-    const String& current = runningImageNow;
-    if (runningImage.isEmpty()) {
-        // The first start since the install's restart (begin(), or the first
-        // check when the update address was set later): the image running is
-        // the one it wrote. Bound now, so a firmware flashed later over the
-        // cable, which erases no record, is told from it. Not written when
-        // this boot already wrote a newer record, which it would replace.
-        runningImage = current;
-        if (!current.isEmpty() && !recordWrittenThisBoot) {
-            writeInstallRecord(runningFromUrl, runningFingerprint, current);
-        }
-        runningImageMatches = true;
-    } else {
-        runningImageMatches = (runningImage == current);
-        if (!runningImageMatches) {
-            DLOG_I(LOG_OTA, "Check: another firmware runs than the one installed from the update address");
-        }
-    }
-    return runningImageMatches;
 }
 
 void OTAComponent::recordInstall(const String& url, const String& fingerprint) {
     // Read this boot's record first: the one written now describes the
     // firmware after the restart, not the one running.
     loadRunningRecord();
-    recordWrittenThisBoot = true;
-    // The image identity is bound at the first check after the restart.
-    if (!writeInstallRecord(url, fingerprint, String())) {
+    if (!writeInstallRecord(url, fingerprint)) {
         DLOG_W(LOG_OTA, "Install record not kept: the next check installs again");
     }
 }

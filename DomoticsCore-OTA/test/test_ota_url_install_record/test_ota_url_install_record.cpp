@@ -10,9 +10,7 @@
  * As in test_ota_url_install_after_restart: the stub clock, a restart the
  * code asks for followed by a new boot with the same settings, downloads
  * counted by a fake downloader, writes by HAL::OTAUpdate::s_stubBeginCalls.
- * Each test uses its own update address. The running image's identity is
- * HAL::Platform::sketchMD5ForTest, which a test changes to stand for a
- * firmware flashed over the cable.
+ * Each test uses its own update address.
  */
 
 #include <unity.h>
@@ -67,8 +65,6 @@ struct Device {
     std::unique_ptr<OTAComponent> ota;
     unsigned int boots = 0;
     unsigned int restartsSeen = 0;
-    // The running image after the next restart, when a test sets it.
-    String imageAfterRestart;
 
     void boot() {
         ota.reset();
@@ -81,7 +77,6 @@ struct Device {
         ota->loop();
         if (HAL::Platform::restartCountForTest > restartsSeen) {
             restartsSeen = HAL::Platform::restartCountForTest;
-            if (!imageAfterRestart.isEmpty()) HAL::Platform::sketchMD5ForTest = imageAfterRestart;
             boot();
         }
     }
@@ -121,11 +116,9 @@ void setUp() {
     servedSize = 0;
     downloadCalls = 0;
     failuresLeft = 0;
-    HAL::Platform::sketchMD5ForTest = "";
 }
 
 void tearDown() {
-    HAL::Platform::sketchMD5ForTest = "";
     HAL::Platform::resetMillisForTest();
     HAL::Platform::resetRestartCountForTest();
 }
@@ -229,55 +222,50 @@ void test_the_comparing_download_keeps_the_size_ceiling() {
     TEST_ASSERT_EQUAL_STRING("Firmware too large", device.ota->getLastError().c_str());
 }
 
-// A firmware flashed over the cable after the install leaves the record (NVS
-// or LittleFS) as it was: the next periodic check sees another image runs and
-// installs the address's firmware again, once; then the checks are quiet.
-void test_after_a_cable_flash_the_address_firmware_is_installed_again() {
-    updateUrl = "http://example.invalid/record-cable.bin";
-    HAL::Platform::sketchMD5ForTest = "image-from-address";
+// The owner's decision of 2026-12-24: a firmware flashed over USB stays.
+// Flashing over the cable erases neither NVS nor LittleFS, so the record of
+// the address's install is kept: while the address serves that same file, a
+// scheduled check installs nothing; "Check for Updates" (a forced check)
+// installs it.
+void test_a_usb_flash_stays_until_check_for_updates() {
+    updateUrl = "http://example.invalid/record-usb.bin";
     Device device;
     installAndRestartOnto(device);
 
-    // A person flashes another build over the cable: same settings, the
-    // record untouched, another running image.
-    HAL::Platform::sketchMD5ForTest = "image-from-cable";
+    // Another firmware flashed over USB: a new boot, same settings, the
+    // record untouched.
     device.boot();
-    device.imageAfterRestart = "image-from-address-2";
-    device.runFor(HOUR + MINUTE);
-    TEST_ASSERT_EQUAL_UINT_MESSAGE(2, HAL::OTAUpdate::s_stubBeginCalls,
-                                   "the address's firmware was not installed over the cable flash");
-    TEST_ASSERT_EQUAL_UINT(sizeof(FIRMWARE_A), HAL::OTAUpdate::s_stubBytesWritten);
-    TEST_ASSERT_EQUAL_UINT(2, HAL::Platform::restartCountForTest);
+    const unsigned int downloadsBefore = downloadCalls;
+    device.runFor(24 * HOUR);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(1, HAL::OTAUpdate::s_stubBeginCalls,
+                                   "a scheduled check installed the address's firmware over the USB flash");
+    TEST_ASSERT_EQUAL_UINT(1, HAL::Platform::restartCountForTest);
+    TEST_ASSERT_TRUE_MESSAGE(downloadCalls > downloadsBefore, "precondition: no scheduled check ran");
 
-    // The device now runs the address's firmware again: the checks are quiet.
-    TEST_ASSERT_EQUAL_STRING("image-from-address-2", HAL::Platform::sketchMD5ForTest.c_str());
-    device.runFor(5 * HOUR);
-    TEST_ASSERT_EQUAL_UINT(2, HAL::OTAUpdate::s_stubBeginCalls);
+    // "Check for Updates" on the page asks a forced check.
+    TEST_ASSERT_TRUE(device.ota->triggerImmediateCheck(true));
+    device.runFor(5 * MINUTE);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(2, HAL::OTAUpdate::s_stubBeginCalls, "\"Check for Updates\" did not install");
+    TEST_ASSERT_EQUAL_UINT(sizeof(FIRMWARE_A), HAL::OTAUpdate::s_stubBytesWritten);
     TEST_ASSERT_EQUAL_UINT(2, HAL::Platform::restartCountForTest);
 }
 
-// The record is bound to the image at the first start after the install's
-// restart, not at the first check: a cable flash within that first hour is
-// told from the address's firmware too.
-void test_a_cable_flash_before_the_first_check_is_told_apart() {
-    updateUrl = "http://example.invalid/record-cable-early.bin";
-    served = FIRMWARE_A;
-    servedSize = sizeof(FIRMWARE_A);
-    HAL::Platform::sketchMD5ForTest = "image-before";
+// After a USB flash, another firmware at the address is installed at the
+// next scheduled check, once.
+void test_after_a_usb_flash_a_new_firmware_at_the_address_is_installed() {
+    updateUrl = "http://example.invalid/record-usb-new.bin";
     Device device;
-    device.imageAfterRestart = "image-from-address";
-    device.boot();
-    device.runFor(HOUR + MINUTE);
-    TEST_ASSERT_EQUAL_UINT_MESSAGE(1, HAL::OTAUpdate::s_stubBeginCalls, "precondition: the first check did not write");
-    TEST_ASSERT_EQUAL_UINT_MESSAGE(1, HAL::Platform::restartCountForTest, "precondition: the device did not restart");
+    installAndRestartOnto(device);
 
-    // Flashed over the cable right after that restart, before any check.
-    HAL::Platform::sketchMD5ForTest = "image-from-cable";
-    device.imageAfterRestart = "image-from-address-2";
-    device.boot();
+    device.boot();  // flashed over USB
+    device.runFor(2 * HOUR);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(1, HAL::OTAUpdate::s_stubBeginCalls, "precondition: the USB flash was replaced");
+
+    served = FIRMWARE_B;
+    servedSize = sizeof(FIRMWARE_B);
     device.runFor(HOUR + MINUTE);
-    TEST_ASSERT_EQUAL_UINT_MESSAGE(2, HAL::OTAUpdate::s_stubBeginCalls,
-                                   "a cable flash before the first check was taken for the address's firmware");
+    TEST_ASSERT_EQUAL_UINT(2, HAL::OTAUpdate::s_stubBeginCalls);
+    TEST_ASSERT_EQUAL_UINT(sizeof(FIRMWARE_B), HAL::OTAUpdate::s_stubBytesWritten);
     TEST_ASSERT_EQUAL_UINT(2, HAL::Platform::restartCountForTest);
     device.runFor(3 * HOUR);
     TEST_ASSERT_EQUAL_UINT(2, HAL::OTAUpdate::s_stubBeginCalls);
@@ -286,12 +274,12 @@ void test_a_cable_flash_before_the_first_check_is_told_apart() {
 
 int main(int, char**) {
     UNITY_BEGIN();
+    RUN_TEST(test_a_usb_flash_stays_until_check_for_updates);
+    RUN_TEST(test_after_a_usb_flash_a_new_firmware_at_the_address_is_installed);
     RUN_TEST(test_the_same_firmware_leaves_the_component_idle);
     RUN_TEST(test_after_an_upload_the_address_firmware_is_installed_again);
     RUN_TEST(test_after_an_install_from_another_address_the_address_firmware_is_installed_again);
     RUN_TEST(test_a_failed_download_after_the_restart_is_tried_again);
     RUN_TEST(test_the_comparing_download_keeps_the_size_ceiling);
-    RUN_TEST(test_after_a_cable_flash_the_address_firmware_is_installed_again);
-    RUN_TEST(test_a_cable_flash_before_the_first_check_is_told_apart);
     return UNITY_END();
 }
