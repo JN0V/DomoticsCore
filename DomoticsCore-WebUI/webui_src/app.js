@@ -1130,7 +1130,8 @@ class DomoticsApp {
             if (card.dataset.editing === 'true') return;
             card.dataset.editing = 'true';
             this.editingContexts.add(context.contextId);
-            this.clearActionErrors(context.contextId);
+            // The refusals of the last Save stay: the person corrects with
+            // them in view, each going at the first edit of its own field.
             const baseline = {};
             context.fields.forEach(f => {
                 // Fields render as `${contextId}_${name}`; a bare name matches
@@ -1373,9 +1374,9 @@ class DomoticsApp {
         if (banner) banner.remove();
     }
 
-    // Cleared when the next attempt starts, on entering edit mode, on cancel
-    // and when the person edits the field. With a field name, only that
-    // field's message goes.
+    // Cleared when the next attempt starts, on cancel and when the person
+    // edits the field; not on entering edit mode, where they correct it.
+    // With a field name, only that field's message goes.
     clearActionErrors(contextId, fieldName) {
         const card = document.querySelector(`.card[data-context-id='${contextId}']`);
         if (!card) return;
