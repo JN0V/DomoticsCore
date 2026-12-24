@@ -126,6 +126,12 @@ private:
     // once, stored and tried by the next loop(), after the save's mode update.
     bool staSettingsDue_ = false;
     uint32_t staSettingsAt_ = 0;             // when that save came (getMillis)
+    // Its attempt waits this long after the save: the page's answer to the
+    // save goes out after the handler returns, while loop() runs; leaving the
+    // network at once cuts it off. Long enough for a slow link, well within
+    // the 3 s in which the new network is to be tried.
+    static constexpr uint32_t STA_SETTINGS_ANSWER_MS = 1000;
+    bool staSettingsStored_ = false;         // stored; its attempt waits for the answer
     
 public:
     /**
@@ -265,14 +271,23 @@ public:
             }
         }
         
-        // A network saved from a page: stored, and tried at once when the
-        // station is wanted. In the loop after the mode update of the same
-        // save: a station that update reports connected (the STA fallback
-        // timer above) is read, at this loop's event dispatch, as the one
-        // before the attempt, never as the network saved.
+        // A network saved from a page: stored at the next loop, and tried
+        // when the station is wanted, once the page's answer to the save has
+        // had STA_SETTINGS_ANSWER_MS to leave on the network the device is
+        // on. In a loop after the mode update of the same save: a station
+        // that update reports connected (the STA fallback timer above) is
+        // read, at this loop's event dispatch, as the one before the
+        // attempt, never as the network saved.
         if (staSettingsDue_ && !modeUpdated) {
-            staSettingsDue_ = false;
-            applySTASettings();
+            if (!staSettingsStored_) {
+                staSettingsStored_ = true;
+                if (!ssid.isEmpty()) pendingConfigSave_ = true;
+            }
+            if ((uint32_t)(HAL::Platform::getMillis() - staSettingsAt_) >= STA_SETTINGS_ANSWER_MS) {
+                staSettingsDue_ = false;
+                staSettingsStored_ = false;
+                applySTASettings();
+            }
         }
 
         // Deferred config save: NVS writes deferred from HTTP handler to avoid OOM.
@@ -794,8 +809,9 @@ public:
      * was: then the same name keeps its password, and a new name is an open
      * network (the old network's password does not follow it).
      * Lightweight: set at once; the next loop() stores the configuration and,
-     * when the station is wanted, leaves the network it is on and tries this
-     * one; while the rescue AP is open, the AP stays open beside the attempt
+     * when the station is wanted, a loop() STA_SETTINGS_ANSWER_MS (1 s) after
+     * the save, once the page's answer has left, leaves the network it is on
+     * and tries this one; while the rescue AP is open, the AP stays open beside the attempt
      * and closes when the network answers. A later save replaces it whole.
      */
     void saveSTASettings(const String& newSsid, const String* newPassword) {
@@ -803,11 +819,13 @@ public:
         else if (newSsid != ssid) password = "";
         ssid = newSsid;
         staSettingsDue_ = true;
+        staSettingsStored_ = false;
         staSettingsAt_ = HAL::Platform::getMillis();
         DLOG_I(LOG_WIFI, "STA network saved: '%s' (heap: %u)", ssid.c_str(), (unsigned)HAL::Platform::getFreeHeap());
     }
 
-    /// True from a page's save of the station's network until loop() takes it.
+    /// True from a page's save of the station's network until loop() tries it
+    /// (STA_SETTINGS_ANSWER_MS after the save).
     bool isSTASettingsApplyPending() const { return staSettingsDue_; }
 
     // Lightweight STA switch — flips the enable flags only and keeps the
