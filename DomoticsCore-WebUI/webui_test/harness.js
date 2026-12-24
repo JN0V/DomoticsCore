@@ -74,4 +74,23 @@ function settingsContext(app, contextId, fields) {
     };
 }
 
-module.exports = { makeApp, settingsContext, closeAll };
+// What a person's keystroke or pick dispatches: a trusted event, which a
+// script's own dispatchEvent can never make. jsdom fires its own the same way.
+const { fireAnEvent } = require('jsdom/lib/jsdom/living/helpers/events');
+const { implForWrapper } = require('jsdom/lib/jsdom/living/generated/utils');
+function personEvent(el, type) {
+    fireAnEvent(type, implForWrapper(el), undefined, { bubbles: true });
+}
+
+// A person types `text` into a field: one input event per character, a change
+// at the end, the way a browser reports typing.
+function personTypes(el, text) {
+    el.value = '';
+    for (const ch of text) {
+        el.value += ch;
+        personEvent(el, 'input');
+    }
+    personEvent(el, 'change');
+}
+
+module.exports = { makeApp, settingsContext, closeAll, personEvent, personTypes };
