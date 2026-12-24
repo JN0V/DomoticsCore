@@ -13,29 +13,82 @@ namespace Components {
 class LEDWebUI : public CachingWebUIProvider {
 private:
     LEDComponent* led; // non-owning
-    // Simple mirrored state for UI
+    // The page's controls, for the selected LED. They are read from the LED
+    // (syncFromSelected) whenever the page shows or drives it, so the page
+    // shows the LED as it is; the defaults below are what a LED no code has
+    // lit shows: off, and switched on at 128, Solid.
     size_t selected = 0;
-    bool enabled = false; // start OFF by default
+    bool enabled = false;
     uint8_t brightness = 128;
     LEDEffect effect = LEDEffect::Solid;
-    bool initialApplied = false;
+
+    // What the page last set on each LED. A LED still as the page left it
+    // shows the page's own settings, which the LED alone cannot tell (an
+    // effect kept while off, an effect held at brightness 0); a LED changed
+    // since, by code, shows what it does.
+    struct PageSetting {
+        bool set = false;
+        bool enabled = false;
+        uint8_t brightness = 128;
+        LEDEffect effect = LEDEffect::Solid;
+    };
+    std::vector<PageSetting> settings_;
 
     // Cached LED names for context building
     mutable std::vector<String> cachedNames_;
     mutable bool namesCached_ = false;
 
+    // Adding the page changes no LED: it only reads the first one.
     void ensureInitialized() {
-        if (!initialApplied && led && led->getLEDCount() > 0) {
-            selected = 0;
-            if (enabled) {
-                led->enableLED(selected, true);
-                applyOutput();
-            } else {
-                led->setLED(selected, LEDColor::Off(), 0);
-                led->enableLED(selected, false);
-            }
-            initialApplied = true;
+        syncFromSelected();
+    }
+
+    static bool isDark(const LEDColor& c) { return c.red == 0 && c.green == 0 && c.blue == 0; }
+
+    // Whether the LED is in the state applyOutput() leaves for this setting.
+    static bool matches(const PageSetting& p, const LEDState& s) {
+        if (!p.enabled) {
+            return isDark(s.currentColor) && s.brightness == 0 && s.effect == LEDEffect::Solid;
         }
+        LEDEffect running = (p.effect != LEDEffect::Solid && p.brightness > 0) ? p.effect : LEDEffect::Solid;
+        return s.enabled && s.currentColor.red == 255 && s.currentColor.green == 255 &&
+               s.currentColor.blue == 255 && s.brightness == p.brightness && s.effect == running;
+    }
+
+    // Set the page's controls from the selected LED; the LED is not touched.
+    void syncFromSelected() {
+        if (!led) return;
+        LEDState s;
+        if (!led->getLEDState(selected, s)) return;
+        if (selected < settings_.size() && settings_[selected].set && matches(settings_[selected], s)) {
+            const PageSetting& p = settings_[selected];
+            enabled = p.enabled;
+            brightness = p.brightness;
+            effect = p.effect;
+            return;
+        }
+        bool lit = !isDark(s.currentColor) && s.brightness > 0;
+        if (s.enabled && lit) {
+            enabled = true;
+            brightness = s.brightness;
+            effect = s.effect;
+        } else {
+            // Dark: shown off. A LED switched off by code keeps its
+            // brightness for when the page switches it on; one never lit
+            // keeps the page's.
+            enabled = false;
+            if (lit) brightness = s.brightness;
+        }
+    }
+
+    // Remember what the page set on the selected LED.
+    void recordSetting() {
+        if (settings_.size() <= selected) settings_.resize(selected + 1);
+        PageSetting& p = settings_[selected];
+        p.set = true;
+        p.enabled = enabled;
+        p.brightness = brightness;
+        p.effect = effect;
     }
 
     // Drive the selected LED's output to the page's state: off stays dark
@@ -44,8 +97,9 @@ private:
     // the effect is applied after it. At brightness 0 the LED stays dark:
     // setLEDEffect lifts a brightness of 0 to the LED's maximum, so the
     // effect is not started then; the page keeps it and starts it again
-    // when the brightness is raised.
+    // when the brightness is raised. What it sets is remembered for the LED.
     void applyOutput() {
+        recordSetting();
         if (enabled) {
             led->setLED(selected, LEDColor::White(), brightness);
             if (effect != LEDEffect::Solid && brightness > 0) {
@@ -95,7 +149,7 @@ protected:
     void buildContexts(std::vector<WebUIContext>& contexts) override {
         if (!led) return;
 
-        // Ensure initial state is applied
+        // Read the first LED's state, changing none
         ensureInitialized();
 
         // Status badge showing ON/OFF quickly at the top - placeholder values
@@ -145,6 +199,9 @@ public:
         // branch below reads the LED names straight off it.
         if (!led) return "{}";
 
+        // Show the selected LED as it is now.
+        syncFromSelected();
+
         JsonDocument doc;
         if (contextId == "led_dashboard") {
             // reflect current LED name as the selected value
@@ -184,7 +241,9 @@ public:
             auto names = led->getLEDNames();
             for (size_t i = 0; i < names.size(); ++i) {
                 if (names[i] == value) {
+                    // Choosing a LED changes none: the page shows it.
                     selected = clampIndex(i);
+                    syncFromSelected();
                     return "{\"success\":true}";
                 }
             }
@@ -197,9 +256,11 @@ public:
             if (value == "true" || value == "1" || value == "on") on = true;
             else if (value == "false" || value == "0" || value == "off") on = false;
             else return "{\"success\":false,\"error\":\"Invalid boolean value\"}";
-            enabled = on;
             // Ensure selected index is valid before using
             selected = clampIndex(selected);
+            // Start from the LED as it is, so the other controls keep it.
+            syncFromSelected();
+            enabled = on;
             led->enableLED(selected, enabled);
             applyOutput();
             return "{\"success\":true}";
@@ -211,9 +272,11 @@ public:
             uint32_t b = 0;
             if (!webUIParseUnsigned(value, b)) return "{\"success\":false,\"error\":\"Invalid brightness\"}";
             if (b > 255) b = 255;
-            brightness = (uint8_t)b;
             // Ensure selected index is valid before using
             selected = clampIndex(selected);
+            // Start from the LED as it is, so the other controls keep it.
+            syncFromSelected();
+            brightness = (uint8_t)b;
             // The effect the page shows keeps running at the new brightness.
             applyOutput();
             return "{\"success\":true}";
@@ -221,9 +284,11 @@ public:
         if (field == "effect") {
             LEDEffect parsed;
             if (!parseEffect(value, parsed)) return "{\"success\":false,\"error\":\"Unknown effect\"}";
-            effect = parsed;
             // Ensure selected index is valid before using
             selected = clampIndex(selected);
+            // Start from the LED as it is, so the other controls keep it.
+            syncFromSelected();
+            effect = parsed;
             // A LED switched off stays dark: the effect is kept and starts
             // when the LED is switched on.
             applyOutput();

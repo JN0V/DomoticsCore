@@ -123,7 +123,7 @@ The WebUI component takes ownership of the `LEDWebUI` pointer.
 
 4. **Name collisions**: There is no uniqueness enforcement on LED names. Duplicate names cause `setLED(name, ...)` to always match the first occurrence.
 
-5. **WebUI initial state**: `LEDWebUI` starts with `enabled = false`. The LED will be OFF until the user toggles the enable switch in the dashboard or `setLED()` is called programmatically.
+5. **WebUI initial state**: `LEDWebUI` shows each LED as it is and changes none by being added, opened, or by choosing an LED: a LED blinking or lit from code goes on as before, and the page shows it on, with its brightness and effect. A LED no code has lit stays OFF until the user toggles the enable switch in the dashboard (it lights at 128) or `setLED()` is called programmatically.
 
 6. **String allocations in `getLEDNames()`**: This method allocates a new `std::vector<String>` on each call. Avoid calling it in tight loops. The `LEDWebUI` caches names internally for this reason.
 
