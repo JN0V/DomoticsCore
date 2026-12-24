@@ -215,6 +215,10 @@ Renames the LED at `ledIndex`. Returns `false` if the index is out of range or `
 
 ### Query Methods
 
+#### `bool getLEDState(size_t ledIndex, LEDState& out) const`
+
+Copies the runtime state of an LED (colour, brightness, effect, enabled) into `out`. Returns `false`, `out` untouched, if the index has no state (out of range, or before `begin()`). The WebUI reads it to show an LED as it is.
+
 #### `size_t getLEDCount() const`
 
 Returns the number of configured LEDs (single + RGB entries combined).
@@ -341,7 +345,7 @@ The provider registers two contexts:
 
 #### `void buildContexts(std::vector<WebUIContext>& contexts)` (protected)
 
-Registers the two WebUI contexts (`led_status` and `led_dashboard`) with their field definitions and real-time update intervals. Calls `ensureInitialized()` to push the initial state to hardware on first invocation.
+Registers the two WebUI contexts (`led_status` and `led_dashboard`) with their field definitions and real-time update intervals. Calls `ensureInitialized()`, which reads the first LED's state into the page and changes no LED: adding the page leaves a LED blinking or lit from code as it is.
 
 #### `String getWebUIName() const`
 
@@ -353,11 +357,13 @@ Returns `metadata.version` from the linked `LEDComponent` (typically `"1.6.0"`).
 
 #### `String getWebUIData(const String& contextId)`
 
-Returns a JSON object with the current values for the requested context. Used by the WebSocket real-time update loop.
+Returns a JSON object with the current values for the requested context. Used by the WebSocket real-time update loop. The selected LED is read first (`syncFromSelected()`), so the page shows it as it is, changing nothing: on, with its brightness and effect, when it is enabled and lit; off when it is dark or disabled.
 
 #### `String handleWebUIRequest(const String& contextId, const String& endpoint, const String& method, const std::map<String, String>& params)`
 
 Processes POST requests from the dashboard. Expects `field` and `value` in `params`. Updates internal mirrored state and delegates to `LEDComponent` methods. Returns `{"success":true}`, or `{"success":false,"error":"<reason>"}` naming what it refused: an effect name outside the six, an LED name that matches none, a brightness that is not digits, an `enabled_toggle` value other than `true`/`1`/`on` or `false`/`0`/`off`, an unknown field.
+
+Choosing an LED (`led_select`) changes no LED: the page reads the chosen one and shows it as it is. Before a change of `enabled_toggle`, `brightness` or `effect`, the selected LED is read the same way, so the other two controls keep what it does.
 
 Each accepted change of `enabled_toggle`, `brightness` or `effect` drives the selected LED to the whole mirrored state (`applyOutput()`), so the page and the LED agree: a LED switched off stays dark when an effect or a brightness is chosen, and the chosen effect starts when it is switched on; on a LED that is on, a new brightness keeps the running effect. At brightness `0` the LED is dark whatever the effect: the page keeps its effect but does not start it on the LED (where `setLEDEffect()` would lift a brightness of 0 to `maxBrightness`), so the LED runs Solid at 0, and the effect starts again once the brightness is raised.
 
@@ -368,7 +374,9 @@ The WebUI maintains a mirrored state to synchronize the UI with hardware:
 - `enabled` -- whether the selected LED is on (starts `false`).
 - `brightness` -- current brightness (starts `128`).
 - `effect` -- current effect (starts `Solid`).
-- `initialApplied` -- flag to ensure initial state is pushed to hardware once.
+- `settings_` -- what the page last set on each LED. While the LED is still as the page left it, the page shows its own settings, which the LED alone cannot tell (an effect kept while off, an effect held at brightness 0); once code has changed the LED, the page shows what the LED does.
+
+`enabled`, `brightness` and `effect` are read from the selected LED (`syncFromSelected()`) when the page is built, its data is read, an LED is chosen, or a control is changed. An LED no code has lit shows off, at the page's brightness (`128` at first) and effect, so switching it on lights it at 128, Solid.
 
 LED name lookups are cached via `getCachedNames()` to avoid repeated vector allocations.
 
@@ -386,7 +394,7 @@ The `brightness` field is digits only: a value with any other character — `"ab
 
 #### `void ensureInitialized()`
 
-Called once (guarded by `initialApplied` flag) during the first `buildContexts()` invocation. Applies the initial mirrored state to the hardware: if `enabled` is true, sets the LED to white at the current brightness with the current effect; otherwise forces the LED off.
+Called from `buildContexts()`. Reads the selected LED's state into the page (`syncFromSelected()`) and changes no LED: one blinking or lit from code goes on as before, and the page shows it on.
 
 #### `const std::vector<String>& getCachedNames() const`
 

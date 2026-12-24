@@ -316,6 +316,17 @@ public:
     }
 
     /**
+     * @brief Copy the runtime state of an LED (colour, brightness, effect, enabled).
+     * @return false, @p out untouched, when the index has no state (out of
+     *         range, or before begin()).
+     */
+    bool getLEDState(size_t ledIndex, LEDState& out) const {
+        if (ledIndex >= ledStates.size()) return false;
+        out = ledStates[ledIndex];
+        return true;
+    }
+
+    /**
      * @brief Number of configured LEDs (single or RGB entries).
      */
     size_t getLEDCount() const { return ledConfigs.size(); }
