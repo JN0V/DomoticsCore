@@ -297,13 +297,16 @@ inline void setupWebUIProviders(
         wifi->setConfigSaveCallback(saveWifiConfig);
 
         // Joined: connected after an attempt on the name and password the
-        // page saved. The event follows an attempt only, so a station still
-        // on the network it was on at the save does not count.
+        // page saved. The event does not always follow an attempt (the STA
+        // fallback timer of a low-heap AP+STA mode update reports a station
+        // still on the network it was on at the save), so the last attempt
+        // must have used them.
         core.getEventBus().subscribe(WifiEvents::EVENT_STA_CONNECTED, [storage, wifi, fwSsid, fwPass](const void* payload) {
             if (!payload || !*static_cast<const bool*>(payload)) return;
             if (storage->getBool("wifi_joined", false)) return;
             const Components::WifiConfig now = wifi->getConfig();
             if (!isPageNetwork(fwSsid, fwPass, now.ssid, now.password)) return;
+            if (!wifi->lastAttemptUsed(now.ssid, now.password)) return;
             if (storage->getString("wifi_ssid", "") != now.ssid ||
                 storage->getString("wifi_pass", "") != now.password) return;
             storage->putBool("wifi_joined", true);

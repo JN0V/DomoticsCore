@@ -100,6 +100,7 @@ void tearDown() {
     HAL::RAMOnlyStorage::forgetPersistedForTest();
     HAL::WiFiImpl::resetWifiStateForTest();
     HAL::Platform::resetMillisForTest();
+    HAL::Platform::resetFreeHeapForTest();
 }
 
 // Cafe saved and joined; at the reboot Net is still up. The attempt begin()
@@ -152,9 +153,37 @@ void test_a_station_left_on_the_old_network_has_not_joined_the_saved_one() {
     TEST_ASSERT_EQUAL_STRING("Net", HAL::WiFiImpl::stubWifiState().lastConnectSSID.c_str());
 }
 
+// The same with "Enable Access Point" ticked and the heap of an ESP8266:
+// the mode update stops the AP and arms the STA fallback timer without an
+// attempt, and that timer reports the station still on Net as connected.
+// No attempt went to Cafe: not joined, the next boot is on Net.
+void test_a_station_left_on_the_old_network_beside_the_ap_has_not_joined_the_saved_one() {
+    HAL::WiFiImpl::setConnectedForTest(true);
+    System& first = boot(firmware("Net", "net-pass"));
+    run(first, 3);
+    HAL::Platform::setFreeHeapForTest(8000);   // under 10 KB: the STA fallback path
+    TEST_ASSERT_TRUE(post("ap_enabled", "true"));
+    run(first, 3);
+    const unsigned connectsBefore = HAL::WiFiImpl::stubWifiState().connectCalls;
+    save("Cafe", "cafe-pass");
+    run(first, 60);
+    HAL::Platform::resetFreeHeapForTest();
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(connectsBefore, HAL::WiFiImpl::stubWifiState().connectCalls,
+                                   "the fixture: an attempt went to Cafe");
+    TEST_ASSERT_EQUAL_STRING("Cafe", first.getWiFi()->getConfiguredSSID().c_str());
+    TEST_ASSERT_TRUE(first.getWiFi()->isWifiEnabled());
+
+    HAL::WiFiImpl::setConnectedForTest(false);
+    System& d = boot(firmware("Net", "net-pass"));
+    run(d, 10);
+    TEST_ASSERT_EQUAL_STRING("Net", d.getWiFi()->getConfiguredSSID().c_str());
+    TEST_ASSERT_EQUAL_STRING("Net", HAL::WiFiImpl::stubWifiState().lastConnectSSID.c_str());
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_the_firmware_attempt_is_dropped_when_the_joined_network_wins);
     RUN_TEST(test_a_station_left_on_the_old_network_has_not_joined_the_saved_one);
+    RUN_TEST(test_a_station_left_on_the_old_network_beside_the_ap_has_not_joined_the_saved_one);
     return UNITY_END();
 }
