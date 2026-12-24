@@ -38,6 +38,9 @@
 
 #include <DomoticsCore/OTA.h>
 #include <DomoticsCore/Update_HAL.h>
+#include <DomoticsCore/InstallRecord_HAL.h>
+#include <LittleFS.h>
+#include <flash_hal.h>
 #include <DomoticsCore/Platform_HAL.h>
 
 using namespace DomoticsCore;
@@ -489,6 +492,58 @@ void test_download_of_unknown_length_still_stages_the_copy() {
                               "the size the server announced outlived the transfer");
 }
 
+// #472: the install record on the file area. These tests erase this board's
+// file area: whatever LittleFS held on it is gone after them.
+namespace {
+
+void eraseFileArea() {
+    LittleFS.end();
+    for (uint32_t addr = FS_PHYS_ADDR; addr < FS_PHYS_ADDR + FS_PHYS_SIZE; addr += FLASH_SECTOR_SIZE) {
+        TEST_ASSERT_EQUAL(FLASH_HAL_OK, flash_hal_erase(addr, FLASH_SECTOR_SIZE));
+        yield();
+    }
+}
+
+}  // namespace
+
+// A new board's file area, never formatted: the record is kept, and read back.
+void test_an_erased_file_area_keeps_the_install_record() {
+    TEST_ASSERT_TRUE_MESSAGE(FS_PHYS_SIZE > 0, "precondition: this flash layout has no file area");
+    eraseFileArea();
+
+    TEST_ASSERT_TRUE_MESSAGE(DomoticsCore::HAL::InstallRecord::write("http://example.invalid/fw.bin", "8:0123456789abcdef"),
+                             "the record was not kept on an erased file area");
+    LittleFS.end();  // as after a restart
+    String url, fingerprint;
+    TEST_ASSERT_TRUE(DomoticsCore::HAL::InstallRecord::read(url, fingerprint));
+    TEST_ASSERT_EQUAL_STRING("http://example.invalid/fw.bin", url.c_str());
+    TEST_ASSERT_EQUAL_STRING("8:0123456789abcdef", fingerprint.c_str());
+}
+
+// A file area holding something else: nothing is formatted, the record is
+// not kept, and the content is byte for byte what it was.
+void test_a_file_area_holding_something_else_is_left_as_it_is() {
+    TEST_ASSERT_TRUE_MESSAGE(FS_PHYS_SIZE > 0, "precondition: this flash layout has no file area");
+    eraseFileArea();
+    uint32_t pattern[32];
+    for (size_t i = 0; i < 32; ++i) pattern[i] = 0xA5A50000UL + i;
+    const uint32_t where = FS_PHYS_ADDR + FS_PHYS_SIZE / 2;  // not where LittleFS looks first
+    TEST_ASSERT_EQUAL(FLASH_HAL_OK, flash_hal_write(where, sizeof(pattern), reinterpret_cast<const uint8_t*>(pattern)));
+
+    TEST_ASSERT_FALSE_MESSAGE(DomoticsCore::HAL::InstallRecord::write("http://example.invalid/fw.bin", "8:0123456789abcdef"),
+                              "a record was kept on a file area holding something else");
+
+    uint32_t back[32];
+    TEST_ASSERT_EQUAL(FLASH_HAL_OK, flash_hal_read(where, sizeof(back), reinterpret_cast<uint8_t*>(back)));
+    TEST_ASSERT_EQUAL_HEX32_ARRAY(pattern, back, 32);
+    uint32_t first[32];
+    TEST_ASSERT_EQUAL(FLASH_HAL_OK, flash_hal_read(FS_PHYS_ADDR, sizeof(first), reinterpret_cast<uint8_t*>(first)));
+    for (size_t i = 0; i < 32; ++i) {
+        TEST_ASSERT_EQUAL_HEX32_MESSAGE(0xFFFFFFFFUL, first[i], "the file area was formatted");
+    }
+    eraseFileArea();
+}
+
 void setup() {
     delay(2000);  // let the host attach before Unity starts printing
     UNITY_BEGIN();
@@ -506,6 +561,9 @@ void setup() {
 
     RUN_TEST(test_upload_short_of_the_announced_size_still_stages_the_copy);
     RUN_TEST(test_download_of_unknown_length_still_stages_the_copy);
+
+    RUN_TEST(test_an_erased_file_area_keeps_the_install_record);
+    RUN_TEST(test_a_file_area_holding_something_else_is_left_as_it_is);
 
     UNITY_END();
 }
