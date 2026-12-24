@@ -1,8 +1,8 @@
 // A network name or password saved from the WiFi page, with no tick.
 //
-// The page sends one request per edited field, in the order edited,
-// 400 ms apart, the ticks last and only when edited; no request marks
-// the end of a save. These tests send the fields so, through
+// The page sends one Save of the card as one request (field "save", a JSON
+// object of the fields the person changed, #465); a field sent alone is a
+// save of that field. These tests send them so, through
 // WifiWebUI::handleWebUIRequest(), and run the component's loop() through
 // Core::loop() on the stub clock, 100 ms a loop. What the device tries is
 // read from the WiFi stub's record of connect() (connectCalls,
@@ -154,6 +154,9 @@ static String post(const String& field, const String& value) {
     return r;
 }
 
+// One Save of the card, as the page sends it: the fields it changed, together.
+static String save(const String& json) { return post("save", json); }
+
 static const Attempt* findAttempt(const char* ssid, const char* password) {
     for (const auto& a : attempts) {
         if (a.ssid == ssid && a.password == password) return &a;
@@ -163,8 +166,8 @@ static const Attempt* findAttempt(const char* ssid, const char* password) {
 
 // Name and password
 // Given a device connected to Home (home-pass), Home answering throughout,
-// When the name Cafe then the password cafe-pass are saved from the page,
-//   one request each, 400 ms apart, no tick,
+// When the name Cafe and the password cafe-pass are saved from the page,
+//   in one save, no tick,
 // Then within 15 seconds it tries Cafe with cafe-pass, with Home still up,
 //   and Cafe with cafe-pass is what is stored.
 // Clauses:
@@ -180,9 +183,7 @@ static const Attempt* findAttempt(const char* ssid, const char* password) {
 void test_name_then_password_are_tried_and_stored(void) {
     buildDevice("Home", "home-pass", true, 0);
 
-    post("ssid", "Cafe");
-    runFor(400);
-    post("sta_password", "cafe-pass");
+    save("{\"ssid\":\"Cafe\",\"sta_password\":\"cafe-pass\"}");
     runFor(WINDOW_MS);
 
     TEST_ASSERT_NOT_NULL_MESSAGE(findAttempt("Cafe", "cafe-pass"),
@@ -194,7 +195,7 @@ void test_name_then_password_are_tried_and_stored(void) {
 
 // Password sent first
 // Given the same device, connected to Home (home-pass),
-// When the password cafe-pass then the name Cafe are saved, 400 ms apart,
+// When a save holds the password cafe-pass before the name Cafe,
 // Then it ends the same: the last attempt and the stored network are Cafe
 //   with cafe-pass.
 // Clauses:
@@ -207,9 +208,7 @@ void test_name_then_password_are_tried_and_stored(void) {
 void test_password_then_name_end_on_the_new_network(void) {
     buildDevice("Home", "home-pass", true, 0);
 
-    post("sta_password", "cafe-pass");
-    runFor(400);
-    post("ssid", "Cafe");
+    save("{\"sta_password\":\"cafe-pass\",\"ssid\":\"Cafe\"}");
     runFor(WINDOW_MS);
 
     TEST_ASSERT_FALSE_MESSAGE(attempts.empty(), "no attempt within 15 s of the save");
@@ -355,7 +354,7 @@ void test_another_field_saved_leaves_the_station_alone(void) {
 // Then none holds cafe-pass, and the page's log line gives the password's
 //   length only.
 // Clauses:
-//   the card answers: the two POST answers hold no cafe-pass.
+//   the card answers: the save's answer holds no cafe-pass.
 //   the page's update: the data of each of the page's four contexts.
 //   the WiFi status: the status badge, network info, detailed status and
 //     connection status hold no cafe-pass.
@@ -371,9 +370,7 @@ void test_the_password_is_kept_out_of_the_page_and_status(void) {
     logHooked = true;
 
     std::vector<std::pair<String, String>> read;
-    read.push_back({"answer to ssid", post("ssid", "Cafe")});
-    runFor(400);
-    read.push_back({"answer to sta_password", post("sta_password", "cafe-pass")});
+    read.push_back({"answer to the save", save("{\"ssid\":\"Cafe\",\"sta_password\":\"cafe-pass\"}")});
     runFor(WINDOW_MS);
 
     const char* contexts[] = {"wifi_component", "wifi_settings", "wifi_scan", "wifi_status"};

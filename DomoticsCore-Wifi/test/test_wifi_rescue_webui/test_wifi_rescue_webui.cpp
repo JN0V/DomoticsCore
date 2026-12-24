@@ -155,9 +155,8 @@ void test_new_settings_from_a_phone_on_the_rescue_ap(void) {
                                    "an automatic attempt ran with a phone on the rescue AP");
 
     WifiWebUI page(wifiPtr);
-    post(page, "ssid", "NewNet");
-    post(page, "sta_password", "newpass12");
-    post(page, "wifi_enabled", "true");
+    // One Save of the card, as the page sends it (#465)
+    post(page, "save", "{\"ssid\":\"NewNet\",\"sta_password\":\"newpass12\",\"wifi_enabled\":true}");
     const unsigned stopBefore = st.stopAPCalls;
     runFor(2000);
     TEST_ASSERT_EQUAL_UINT(connectBefore + 1, st.connectCalls);

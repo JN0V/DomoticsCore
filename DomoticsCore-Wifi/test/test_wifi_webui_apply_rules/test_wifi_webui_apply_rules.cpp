@@ -4,8 +4,9 @@
 // saved empty is refused and the device keeps its network, and the tick
 // sent in the same save does not try the network twice.
 //
-// As test_wifi_webui_apply: the fields go through handleWebUIRequest(),
-// 400 ms apart, the loop runs on the stub clock, 100 ms a loop, attempts
+// As test_wifi_webui_apply: a save of the card is one request (field
+// "save", #465) through handleWebUIRequest(), a field alone is a save of
+// that field, the loop runs on the stub clock, 100 ms a loop, attempts
 // are read from the WiFi stub's record of connect(), and what is stored is
 // what the save callback is handed.
 
@@ -84,6 +85,9 @@ static String post(const String& field, const String& value) {
     return page->handleWebUIRequest("wifi_settings", "/api/wifi", "POST", params);
 }
 
+// One Save of the card, as the page sends it: the fields it changed, together.
+static String save(const String& json) { return post("save", json); }
+
 static unsigned int newAttempts() {
     return HAL::WiFiImpl::stubWifiState().connectCalls - attemptsBefore;
 }
@@ -91,9 +95,7 @@ static unsigned int newAttempts() {
 // The name and the password of one save end in one attempt, not one a field.
 void test_one_save_is_one_attempt(void) {
     buildDevice();
-    post("sta_password", "cafe-pass");
-    runFor(400);
-    post("ssid", "Cafe");
+    save("{\"sta_password\":\"cafe-pass\",\"ssid\":\"Cafe\"}");
     runFor(WINDOW_MS);
 
     const auto& st = HAL::WiFiImpl::stubWifiState();
@@ -120,11 +122,8 @@ void test_a_later_name_alone_does_not_keep_the_last_password(void) {
 // Saved with "Connect to Network" unticked: stored, not tried.
 void test_saved_unticked_is_stored_not_tried(void) {
     buildDevice();
-    post("ssid", "Cafe");
-    runFor(400);
-    post("sta_password", "cafe-pass");
-    runFor(400);
-    TEST_ASSERT_TRUE(post("wifi_enabled", "false").indexOf("\"success\":true") >= 0);
+    TEST_ASSERT_TRUE(save("{\"ssid\":\"Cafe\",\"sta_password\":\"cafe-pass\",\"wifi_enabled\":false}")
+                         .indexOf("\"success\":true") >= 0);
     attemptsBefore = HAL::WiFiImpl::stubWifiState().connectCalls;
     runFor(WINDOW_MS);
 
@@ -153,11 +152,7 @@ void test_an_empty_name_is_refused_and_the_network_kept(void) {
 void test_the_tick_in_the_same_save_tries_once(void) {
     buildDevice();
     HAL::WiFiImpl::setConnectedForTest(false);
-    post("ssid", "Cafe");
-    runFor(400);
-    post("sta_password", "cafe-pass");
-    runFor(400);
-    post("wifi_enabled", "true");
+    save("{\"ssid\":\"Cafe\",\"sta_password\":\"cafe-pass\",\"wifi_enabled\":true}");
     runFor(WINDOW_MS - 2000);   // under one attempt's timeout and the reconnect interval
 
     const auto& st = HAL::WiFiImpl::stubWifiState();
