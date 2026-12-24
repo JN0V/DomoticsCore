@@ -167,6 +167,10 @@ private:
     // then compares instead of skipping: the same firmware is not written
     // again, another one is installed. Empty otherwise.
     String awaitingUnkeptFingerprint;
+    // #483: the status that asked for the restart while installAwaitingReboot
+    // holds (null: "Update applied. Reboot to finish."), given back after a
+    // failed check. Points at a string of static storage.
+    const char* awaitingRebootStatus = nullptr;
     // #454: the firmware this boot runs, as the last install recorded it in
     // non-volatile storage: the address it came from (empty for an upload)
     // and a fingerprint of its bytes. Read once per boot, at the first need;
@@ -183,6 +187,7 @@ private:
     // Helpers
     void loadRunningRecord();
     bool recordInstall(const String& url, const String& fingerprint);
+    void keepAskingForRestart();
     bool fingerprintFromUrl(const String& url, String& outFingerprint);
     void scheduleNextCheck(uint32_t delayMs = 0);
     void transition(State nextState, const String& reason = "");
