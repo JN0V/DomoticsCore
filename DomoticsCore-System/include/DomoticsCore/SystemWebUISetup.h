@@ -279,6 +279,7 @@ inline void setupWebUIProviders(
             storage->putBool("wifi_ap_en", cfg.enableAP);
             storage->putString("wifi_ap_ssid", cfg.apSSID);
             storage->putString("wifi_ap_pass", cfg.apPassword);
+            storage->putInt("wifi_rescue", (int32_t)cfg.rescueAPDelay);
         };
         wifi->setConfigSaveCallback(saveWifiConfig);
     }

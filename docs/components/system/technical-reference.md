@@ -112,6 +112,7 @@ All fields have sensible defaults. Fields are grouped by functional area.
 | `wifiPassword` | `String` | `""` | Station mode password |
 | `wifiAPSSID` | `String` | `""` | AP SSID. Empty means `{deviceName}-{XXXXXXXX}`: the name cut to 23 characters, then eight upper-case hex digits of the chip id (its upper word on ESP32, the whole 32-bit id on ESP8266). A stored empty AP SSID gets the same name |
 | `wifiAPPassword` | `String` | `""` | AP password. Empty creates an open access point |
+| `wifiRescueAPDelay` | `uint32_t` | `0` | ESP32 only. With `wifiSSID` set: once the network has been lost this long (ms), open the AP above (`wifiAPSSID`, `wifiAPPassword` of 8 characters or more) until the network is back. `0` = off. A stored `wifi_rescue` (the delay set from the WiFi page) replaces it, the network in the code too: it is the one stored WiFi setting read then. With `wifiSSID` and `wifiAPPassword` set, the component holds that AP name and password even at `0`, so a delay set later from the page finds them |
 
 ### LED
 
@@ -395,6 +396,7 @@ Keys are organized by component group:
 | | `wifi_ap_en` | `b` | AP mode enabled |
 | | `wifi_ap_ssid` | `s` | AP SSID |
 | | `wifi_ap_pass` | `s` | AP password |
+| | `wifi_rescue` | `i` (int) | Rescue AP delay in ms, `0` = off |
 | **WebUI** | `webui_theme` | `s` | UI theme |
 | | `webui_color` | `s` | Primary accent color |
 | | `webui_auth` | `b` | Authentication enabled |

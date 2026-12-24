@@ -48,6 +48,12 @@ struct WifiConfig {
     // Timing (0 keeps the current value)
     uint32_t reconnectInterval = 5000;  // Delay between connection attempts, in ms
     uint32_t connectionTimeout = 15000; // How long one attempt may take, in ms
+
+    // Rescue access point (ESP32 only): once the station has been disconnected
+    // this long without a break, the AP set up above (apSSID, apPassword of 8
+    // characters or more) opens beside it, while the station keeps trying, and
+    // closes when the network is back. Nothing is saved by it. In ms; 0 = off.
+    uint32_t rescueAPDelay = 0;
 };
 
 /**
@@ -104,6 +110,15 @@ private:
     static constexpr uint32_t SCAN_DEADLINE_MS = 20000;
     String lastScanSummary_;
     unsigned long connectionTimeoutMs_ = 15000;
+
+    // Rescue access point (WifiConfig::rescueAPDelay). Runtime state only:
+    // apEnabled stays false and nothing is saved while it is open.
+    uint32_t rescueAPDelayMs_ = 0;           // 0 = off
+    Utils::NonBlockingDelay rescueTimer_;    // the outage being counted; disabled while connected
+    bool rescueAPOpen_ = false;
+    bool rescueWarned_ = false;              // the "no valid AP password" warning, once an outage
+    bool rescueAttemptDue_ = false;          // new settings saved through the rescue AP: try them now
+    uint32_t lastAttemptAt_ = 0;             // when the last station attempt started (getMillis)
     
 public:
     /**
@@ -117,9 +132,11 @@ public:
           shouldConnect(true), isConnecting(false), connectionStartTime(0),
           staFallbackTimer_(30000),
           rebootTimer_(1500),
-          wifiEnabled(true), apEnabled(false) {
+          wifiEnabled(true), apEnabled(false),
+          rescueTimer_(0) {
         staFallbackTimer_.disable();  // Only enabled during STA fallback
         rebootTimer_.disable();       // Only enabled when reboot-to-STA is pending
+        rescueTimer_.disable();       // Only enabled while an outage is counted
         // Initialize component metadata immediately for dependency resolution
         metadata.name = "Wifi";
         metadata.version = "1.8.2";  // x-release-please-version
@@ -281,11 +298,24 @@ public:
             }
         }
         
-        // Handle reconnection attempts
-        if (shouldConnect && !isConnecting && !isSTAConnected() && reconnectTimer.isReady()) {
+        // Handle reconnection attempts. While a phone is on the rescue AP the
+        // automatic ones wait: an attempt moves the radio off the AP's channel
+        // and can cut the phone off while it edits the settings. The wait is
+        // capped: one attempt a rescue delay all the same, so a phone that
+        // stays joined never keeps the device off its own network. Settings
+        // saved through the page are tried at once.
+        if (rescueAttemptDue_ && !isConnecting && !isSTAConnected()) {
+            rescueAttemptDue_ = false;
+            DLOG_I(LOG_WIFI, "Trying the new WiFi settings beside the rescue AP");
+            reconnectTimer.reset();
+            startConnection();
+        } else if (shouldConnect && !isConnecting && !isSTAConnected() && reconnectTimer.isReady() &&
+                   !phoneHoldsRescueAP()) {
             DLOG_I(LOG_WIFI, "Attempting Wifi reconnection...");
             startConnection();
         }
+
+        tickRescueAP();
         
         // Periodic status updates
         if (statusTimer.isReady()) {
@@ -611,6 +641,16 @@ public:
         return updateWifiMode();
     }
     
+    /**
+     * @brief Hold the AP's name and password without turning it on.
+     * Lightweight: no mode update, enableAP is left as it is. They serve the
+     * rescue access point (WifiConfig::rescueAPDelay) and an AP enabled later.
+     */
+    void setAPCredentials(const String& apSSID, const String& apPassword) {
+        apSSID_ = apSSID;
+        apPassword_ = apPassword;
+    }
+
     bool disableAP() {
         return enableAP("", "", false);
     }
@@ -619,6 +659,27 @@ public:
     bool isWifiEnabled() const { return wifiEnabled; }
     bool isAPEnabled() const { return apEnabled; }
     String getAPSSID() const { return apSSID_; }
+    /// The AP name the component makes itself when none is set: "DomoticsCore-" and the MAC's last 6 digits.
+    static String generatedAPSSID() {
+        String mac = HAL::WiFiHAL::getMacAddress();
+        mac.replace(":", "");
+        return "DomoticsCore-" + mac.substring(6);
+    }
+    /// True while the rescue access point (WifiConfig::rescueAPDelay) is open.
+    bool isRescueAPOpen() const { return rescueAPOpen_; }
+    /// The rescue access point's delay in ms (WifiConfig::rescueAPDelay); 0 = off.
+    uint32_t getRescueAPDelay() const { return rescueAPDelayMs_; }
+
+    /**
+     * @brief Set the rescue access point's delay alone (WifiConfig::rescueAPDelay).
+     * @param delayMs How long the station must stay disconnected, in ms; 0 = off.
+     * Lightweight: no mode update. The outage already counted is kept.
+     */
+    void setRescueAPDelay(uint32_t delayMs) {
+        rescueAPDelayMs_ = delayMs;
+        rescueTimer_.setInterval(delayMs);
+        rescueWarned_ = false;
+    }
     
     /**
      * @brief Get current WiFi configuration
@@ -634,6 +695,7 @@ public:
         cfg.apPassword = apPassword_;
         cfg.reconnectInterval = reconnectTimer.getInterval();
         cfg.connectionTimeout = connectionTimeoutMs_;
+        cfg.rescueAPDelay = rescueAPDelayMs_;
         return cfg;
     }
     
@@ -652,6 +714,7 @@ public:
         // Zero would time every attempt out at once, or retry on every loop(): keep the current value.
         if (cfg.reconnectInterval) reconnectTimer.setInterval(cfg.reconnectInterval);
         if (cfg.connectionTimeout) connectionTimeoutMs_ = cfg.connectionTimeout;
+        setRescueAPDelay(cfg.rescueAPDelay);  // 0 is a value here: off
         
         DLOG_I(LOG_WIFI, "Config updated: SSID=%s, autoConnect=%d, AP=%s (enabled=%d)", 
                ssid.c_str(), wifiEnabled, apSSID_.c_str(), apEnabled);
@@ -713,6 +776,12 @@ public:
             shouldConnect = false;
         }
         
+        // Any mode but station-only takes the AP over from the rescue logic.
+        if (rescueAPOpen_ && !(wifiEnabled && !apEnabled)) {
+            rescueAPOpen_ = false;
+            rescueAttemptDue_ = false;
+        }
+
         DLOG_I(LOG_WIFI, "Updating Wifi mode - Wifi: %s, AP: %s", 
                wifiEnabled ? "enabled" : "disabled", 
                apEnabled ? "enabled" : "disabled");
@@ -803,6 +872,15 @@ public:
             staFallbackTimer_.enable();
             return true;
         } else if (wifiEnabled && !apEnabled) {
+            if (rescueAPOpen_) {
+                // Settings saved through the rescue AP: keep it open for the
+                // person on it, and try the station at once. It closes when
+                // the station connects.
+                DLOG_I(LOG_WIFI, "Rescue AP kept open while the station tries its settings");
+                shouldConnect = true;
+                rescueAttemptDue_ = true;
+                return true;
+            }
             // Only Wifi requested - use STA mode
             DLOG_I(LOG_WIFI, "Enabling station mode only");
             HAL::WiFiHAL::stopAP();
@@ -853,6 +931,85 @@ public:
     }
 
 private:
+    /**
+     * @brief The rescue access point, run from loop() when an SSID is configured.
+     *
+     * Counts how long the station has been disconnected without a break, from
+     * boot or from the loss. Past rescueAPDelayMs_ it opens the AP set up on
+     * the component beside the station (StationAndAP), never as an open
+     * network; the station keeps trying, and the AP closes once it connects.
+     * Only when the station is wanted (autoConnect) and no permanent AP is
+     * set (enableAP): that one is left to updateWifiMode(). Nothing is saved.
+     * Not on the ESP8266, whose heap cannot hold AP+STA while it connects.
+     */
+    void tickRescueAP() {
+#if DOMOTICS_PLATFORM_ESP8266
+        return;
+#else
+        if (HAL::WiFiHAL::isConnected()) {
+            rescueTimer_.disable();   // the next outage starts a new count
+            rescueWarned_ = false;
+            if (rescueAPOpen_) closeRescueAP("the station is connected");
+            return;
+        }
+        const bool wanted = rescueAPDelayMs_ > 0 && shouldConnect && !apEnabled &&
+                            !staFallbackTimer_.isEnabled() && !pendingReboot_;
+        if (!wanted) {
+            rescueTimer_.disable();
+            if (rescueAPOpen_) closeRescueAP("the rescue AP is no longer set");
+            return;
+        }
+        if (!rescueTimer_.isEnabled()) {
+            rescueTimer_.setInterval(rescueAPDelayMs_);
+            rescueTimer_.reset();
+            rescueTimer_.enable();
+            return;
+        }
+        if (rescueAPOpen_ || !rescueTimer_.isReady()) return;
+
+        // WPA2 asks 8 characters at least; a shorter one would make the SDK
+        // refuse the AP or open it without one. Never an open network.
+        if (apPassword_.length() < 8) {
+            if (!rescueWarned_) {
+                rescueWarned_ = true;
+                DLOG_W(LOG_WIFI, "WiFi lost for %u s: no rescue AP, its password is missing or under 8 characters",
+                       (unsigned)(rescueAPDelayMs_ / 1000));
+            }
+            return;
+        }
+        const String name = apSSID_.isEmpty() ? generatedAPSSID() : apSSID_;
+        HAL::WiFiHAL::setMode(HAL::WiFiHAL::Mode::StationAndAP);
+        HAL::Platform::yield();
+        if (HAL::WiFiHAL::startAP(name.c_str(), apPassword_.c_str())) {
+            rescueAPOpen_ = true;
+            DLOG_I(LOG_WIFI, "WiFi lost for %u s: rescue AP open: %s (IP: %s)",
+                   (unsigned)(rescueAPDelayMs_ / 1000), name.c_str(), HAL::WiFiHAL::getAPIP().c_str());
+            emit(WifiEvents::EVENT_AP_ENABLED, true);
+            emitNetworkReady(HAL::WiFiHAL::getAPIP());
+        } else {
+            // Tried again after another delay.
+            HAL::WiFiHAL::setMode(HAL::WiFiHAL::Mode::Station);
+            DLOG_E(LOG_WIFI, "Rescue AP did not start: %s", name.c_str());
+        }
+#endif
+    }
+
+    // A phone is on the rescue AP and the last attempt is younger than one
+    // rescue delay: the automatic attempt waits.
+    bool phoneHoldsRescueAP() const {
+        return rescueAPOpen_ && HAL::WiFiHAL::getAPStationCount() > 0 &&
+               HAL::Platform::getMillis() - lastAttemptAt_ < rescueAPDelayMs_;
+    }
+
+    void closeRescueAP(const char* why) {
+        rescueAPOpen_ = false;
+        rescueAttemptDue_ = false;
+        HAL::WiFiHAL::stopAP();
+        HAL::WiFiHAL::setMode(HAL::WiFiHAL::Mode::Station);
+        DLOG_I(LOG_WIFI, "Rescue AP closed: %s", why);
+        emit(WifiEvents::EVENT_AP_ENABLED, false);
+    }
+
     // Read back an async scan once the SDK has results, and release the flag.
     void pollScanCompletion() {
         if (scanInProgress) {
@@ -922,9 +1079,7 @@ private:
             DLOG_I(LOG_WIFI, "Wifi SSID not configured - starting in AP mode");
             
             // Generate AP SSID from MAC address for uniqueness
-            String macAddress = HAL::WiFiHAL::getMacAddress();
-            macAddress.replace(":", "");
-            String apSSID = "DomoticsCore-" + macAddress.substring(6); // Last 6 chars of MAC
+            String apSSID = generatedAPSSID();
             
             HAL::WiFiHAL::setMode(HAL::WiFiHAL::Mode::AccessPoint);
             HAL::WiFiHAL::startAP(apSSID.c_str()); // No password for easy access
@@ -970,6 +1125,7 @@ private:
         
         isConnecting = true;
         connectionStartTime = HAL::Platform::getMillis();
+        lastAttemptAt_ = connectionStartTime;
         connectionTimer.reset();
     }
     
