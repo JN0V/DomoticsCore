@@ -345,8 +345,7 @@ Credentials can be changed at runtime through multiple methods:
 - **`setSTACredentials(ssid, password, enable)`**: Lightweight alternative that avoids constructing a `WifiConfig` object (which allocates 6+ Strings). Preferred in low-heap paths such as HTTP handlers.
 - **`setSTAEnabled(enable)`**: Switches STA on or off without touching the configured SSID and password, so a switch-off then switch-on keeps the saved credentials.
 - **`setConfig(cfg)`**: Full configuration update. Schedules a deferred mode update via `pendingModeUpdate_`.
-- **`setSTASSID(ssid, keepPassword)`** and **`setSTAPassword(password)`**: Set the network name or the password alone, as the WiFi page saves them. A new name drops the old network's password (an open network) unless `keepPassword`; the same name keeps it. Nothing is tried nor saved by them.
-- **`applySTASettingsSoon()`**: Once `STA_SETTINGS_SETTLE_MS` (3 s) have passed with no new call, `loop()` saves the configuration and, when the station is wanted, leaves the network it is on and tries the one set; with the rescue AP open, the AP stays open beside the attempt and closes once the network answers. With the station off the settings are saved and not tried. An attempt already started since the last call (the switch-on's mode update) is left to finish. `isSTASettingsApplyPending()` is true during the wait.
+- **`saveSTASettings(ssid, password)`**: Sets the station's network as one save of the WiFi page holds it: the name, and the password typed (`nullptr` when none was: the same name keeps its password, a new name is an open network). The next `loop()` (the one after, when the save changed a tick: its mode update first) saves the configuration and, when the station is wanted, leaves the network it is on and tries the one set; with the rescue AP open, the AP stays open beside the attempt and closes once the network answers. With the station off the settings are saved and not tried. Nothing waits for a field that may follow: a later save replaces it whole. `isSTASettingsApplyPending()` is true until that `loop()`.
 
 All methods update internal state; actual mode changes are applied via `updateWifiMode()`.
 
@@ -440,16 +439,17 @@ The network name and password are not held by `WifiWebUI`: each is set on the co
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `passwordInSave` | bool | A password came in the save under way (the component's settle wait); a name that follows it in the same save keeps it |
 | `pendingApSsid` | String | AP SSID typed while AP is disabled, applied on next AP enable |
 
 ### POST Handling
 
-All settings changes go through `handleWebUIRequest()` with `contextId = "wifi_settings"`, `"wifi_scan"` or the legacy `"wifi_sta_settings"`, and `method = "POST"`. `wifi_scan` accepts `scan_networks` and refuses every other field: a card answers for what it declares. Key behaviors:
+All settings changes go through `handleWebUIRequest()` with `contextId = "wifi_settings"`, `"wifi_scan"` or the legacy `"wifi_sta_settings"`, and `method = "POST"`. `wifi_scan` accepts `scan_networks` and refuses every other field: a card answers for what it declares.
 
-- **ssid**: Set at once with `setSTASSID()`, then `applySTASettingsSoon()`: the network is tried and stored once the save settles, with or without the "Connect to Network" tick. A new name is an open network unless a password came earlier in the same save; the old network's password does not follow it. An empty name is refused with `SSID required`: nothing is tried nor stored, and the device keeps its network.
-- **sta_password**: Set at once on the network set with `setSTAPassword()`, then `applySTASettingsSoon()`: tried and stored once the save settles. Only its length is logged; it is never sent back.
-- **wifi_enabled = true**: Validates SSID is not empty, schedules deferred mode update and config save, and calls `setSTAEnabled(true)`: a name or password saved before it is already set.
+The settings card is declared `withSaveTogether()`: the page sends one Save of the card as one request, field `save`, its value a JSON object of the fields the person changed (`{"ssid":"Cafe","sta_password":"cafe-pass","ap_enabled":true}`). Every field is checked first: a refusal takes nothing of the save, and its answer names the field in cause (`"field":"ssid"`). Then each is taken, the name and the password together. A field posted alone (`field=ssid`, `value=Cafe`) is a save of that one field. Key behaviors:
+
+- **ssid**: Taken with the save's password through `saveSTASettings()`: tried and stored at the next `loop()`, with or without the "Connect to Network" tick. With no password in the save, a new name is an open network (the old network's password does not follow it) and the same name keeps its password. An empty name is refused with `SSID required`, the whole save with it: nothing is tried nor stored, and the device keeps its network and its password.
+- **sta_password**: Taken with the save's name, or the name set when the save holds none, through `saveSTASettings()`. Only its length is logged; it is never sent back.
+- **wifi_enabled = true**: Validates the save's name, or the name set, is not empty, schedules deferred mode update and config save, and calls `setSTAEnabled(true)`: the network of the same save is already set.
 - **wifi_enabled = false**: Disables STA via `setSTAEnabled(false)`; the saved SSID and password are kept. A name or password saved in the same save is stored and not tried.
 - **ap_enabled toggle**: Uses full Get/Override/Set pattern on `WifiConfig`; switched off, the station takes over its configured network.
 - **rescue_delay**: Minutes, 0 to 1440, set with `setRescueAPDelay()` and saved; anything else is refused with `Invalid delay`. A delay above 0 without an AP password of 8 characters or more is refused too, its error saying the rescue AP cannot open and why.

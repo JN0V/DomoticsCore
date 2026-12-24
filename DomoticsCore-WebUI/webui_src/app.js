@@ -1167,6 +1167,20 @@ class DomoticsApp {
             this.stopPolling();
             this.clearActionErrors(context.contextId);
             await new Promise(r => setTimeout(r, 600));
+            if (context.saveTogether && entries.length) {
+                // One request for the whole save: the device takes its fields
+                // together or refuses them all (the WiFi card's network and ticks).
+                const result = await this.sendUICommand(context.contextId, 'save', JSON.stringify(pending));
+                if (!result || result.success === false) {
+                    // Nothing of it was taken: a tick it held is drawn as it was.
+                    entries.forEach(([fieldName, value]) => {
+                        if (fieldTypes[fieldName] !== this.WebUIFieldType.Boolean) return;
+                        const el = document.getElementById(`${context.contextId}_${fieldName}`);
+                        if (el) el.checked = !value;
+                    });
+                }
+                entries.length = 0;
+            }
             for (const [fieldName, value] of entries) {
                 const result = await this.sendUICommand(context.contextId, fieldName, value);
                 if (fieldTypes[fieldName] === this.WebUIFieldType.Boolean && (!result || result.success === false)) {
@@ -1395,7 +1409,8 @@ class DomoticsApp {
                 const data = await resp.json();
                 if (data.error) {
                     console.warn('UI command error:', data.error);
-                    this.showActionError(contextId, fieldName, data.error);
+                    // A save of a whole card names the field it refused.
+                    this.showActionError(contextId, data.field || fieldName, data.error);
                 } else if (data.success === false) {
                     // A provider that refuses without naming a reason still has to
                     // reach the person typing.
