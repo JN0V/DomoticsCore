@@ -5,6 +5,7 @@
 #include "DomoticsCore/Update_HAL.h"
 #include "DomoticsCore/InstallRecord_HAL.h"
 #include <ArduinoJson.h>
+#include <cstring>
 
 #include "DomoticsCore/Logger.h"
 
@@ -129,6 +130,7 @@ ComponentStatus OTAComponent::begin() {
     pendingUrl.clear();
     pendingUrlSha256.clear();
     installAwaitingReboot = false;
+    awaitingRebootStatus = nullptr;
     awaitingUnkeptFingerprint.clear();
     uploadSession = UploadSession{};
     progress = 0.0f;
@@ -278,6 +280,7 @@ bool OTAComponent::beginUpload(size_t expectedSize, const String& expectedSha256
     }
     // The update opened rewrites whatever a previous install staged.
     installAwaitingReboot = false;
+    awaitingRebootStatus = nullptr;
     awaitingUnkeptFingerprint.clear();
 
     // A previous session may have been abandoned without finishing its digest.
@@ -565,6 +568,7 @@ bool OTAComponent::performCheck(bool force) {
         transition(State::Checking, "Checking for updates");
         String served;
         if (!fingerprintFromUrl(config.updateUrl, served)) {
+            keepAskingForRestart();
             scheduleNextCheck();
             return false;
         }
@@ -588,6 +592,7 @@ bool OTAComponent::performCheck(bool force) {
         if (!manifest.valid) {
             lastError = "Failed to fetch manifest";
             transition(State::Error, lastError);
+            keepAskingForRestart();
             scheduleNextCheck();
             return false;
         }
@@ -649,12 +654,31 @@ void OTAComponent::loadRunningRecord() {
     }
 }
 
+void OTAComponent::keepAskingForRestart() {
+    // #483: a check that failed (the update server down) wrote its error over
+    // the message asking for the restart, and the page said nothing of the
+    // installed firmware still waiting until a check succeeded. The error
+    // stays in getLastError() and the state; the status names both.
+    if (!installAwaitingReboot) return;
+    const char* waiting = awaitingRebootStatus ? awaitingRebootStatus : kAppliedAwaitingReboot;
+    String status;
+    status.reserve(lastResult.length() + strlen(waiting) + 16);
+    status = "Check failed (";
+    status += lastResult;
+    status += "). ";
+    status += waiting;
+    lastResult = status;
+    DLOG_W(LOG_OTA, "Check failed; the firmware waiting a reboot stays as it is");
+}
+
 bool OTAComponent::recordInstall(const String& url, const String& fingerprint) {
     // Read this boot's record first: the one written now describes the
     // firmware after the restart, not the one running.
     loadRunningRecord();
     if (!HAL::InstallRecord::write(url, fingerprint)) {
-        DLOG_W(LOG_OTA, "Install record not kept: the next check installs again");
+        // #483: what follows depends on the caller (a restart left to a
+        // person, see installFromUrl()); this line only says what failed.
+        DLOG_W(LOG_OTA, "Install record not kept: this install is not known after a restart");
         return false;
     }
     return true;
@@ -739,6 +763,7 @@ bool OTAComponent::installFromUrl(const String& url, const String& expectedSha25
     // by hand, downloads and installs again. Only a check skips while the
     // flag is set, so this runs for a person's install alone.
     installAwaitingReboot = false;
+    awaitingRebootStatus = nullptr;
     awaitingUnkeptFingerprint.clear();
     if (!downloader) {
         lastError = "No downloader set";
@@ -961,6 +986,7 @@ bool OTAComponent::finalizeUpdateOperation(const String& source, bool autoReboot
         transition(State::Idle, source + " complete");
         lastResult = awaitingRebootResult ? awaitingRebootResult : kAppliedAwaitingReboot;
         installAwaitingReboot = true;
+        awaitingRebootStatus = awaitingRebootResult;
         DLOG_I(LOG_OTA, "%s complete. Manual reboot required.", source.c_str());
     }
 
