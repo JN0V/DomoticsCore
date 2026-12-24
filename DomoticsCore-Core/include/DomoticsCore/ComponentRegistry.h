@@ -4,6 +4,7 @@
 #include <map>
 #include <memory>
 #include <algorithm>
+#include <cstring>
 #include "IComponent.h"
 #include "ComponentConfig.h"
 #include "Logger.h"
@@ -31,6 +32,8 @@ private:
     std::vector<std::unique_ptr<IComponent>> components;
     std::map<String, IComponent*> componentMap;
     std::vector<IComponent*> initializationOrder;
+    // Registered after initializeAll(): begun on the next loopAll() (#394).
+    std::vector<IComponent*> pendingStart;
     bool initialized = false;
     // Lifecycle listeners
     std::vector<IComponentLifecycleListener*> listeners;
@@ -43,8 +46,16 @@ private:
 public:
     /**
      * Register a component with the registry
+     *
+     * Before initializeAll() the component begins with the others, in
+     * dependency order. After it (a component added once the system has
+     * begun) the component is started late: it begins at the start of the
+     * next loopAll(), then loops and shuts down like the others. A late
+     * component that requires a component not registered is refused.
+     *
      * @param component Unique pointer to component instance
-     * @return true if registration successful, false if duplicate name
+     * @return true if registration successful, false if duplicate name or,
+     *         once initialized, a required dependency is missing
      */
     bool registerComponent(std::unique_ptr<IComponent> component) {
         if (!component) {
@@ -59,6 +70,18 @@ public:
         }
         
         IComponent* ptr = component.get();
+
+        if (initialized) {
+            // Late registration: nothing will re-resolve the order, so a
+            // missing required dependency is refused now, not at begin().
+            for (const auto& dep : ptr->getDependencies()) {
+                if (dep.required && componentMap.find(String(dep.name)) == componentMap.end()) {
+                    DLOG_E(LOG_CORE, "Component '%s' refused: it depends on unregistered required component '%s'",
+                           ptr->metadata.name, dep.name);
+                    return false;
+                }
+            }
+        }
         
         // Inject registry immediately for lazy Core access
         ptr->dc_setRegistry(this);
@@ -68,6 +91,12 @@ public:
         
         DLOG_I(LOG_CORE, "Registered component: %s v%s", 
                ptr->metadata.name, ptr->metadata.version);
+        if (initialized) {
+            // Not begun here: this may run inside another component's loop()
+            // while loopAll() walks initializationOrder.
+            pendingStart.push_back(ptr);
+            DLOG_I(LOG_CORE, "Component %s added after begin: it starts on the next loop", ptr->metadata.name);
+        }
         // Notify listeners about addition
         for (auto* l : listeners) {
             if (l) l->onComponentAdded(ptr);
@@ -85,6 +114,9 @@ public:
             return ComponentStatus::Success;
         }
         
+        // Every registered component begins below, late ones included.
+        pendingStart.clear();
+
         // Resolve dependency order
         if (!resolveDependencies()) {
             DLOG_E(LOG_CORE, "Failed to resolve component dependencies");
@@ -165,6 +197,9 @@ public:
 
     void loopAll() {
         if (!initialized) return;
+
+        // Components added after initializeAll() begin before anyone loops.
+        if (!pendingStart.empty()) startPending();
         
         // OBS-3: the phase marker names who was running when the device died.
         FlightRecorder& rec = FlightRecorder::instance();
@@ -217,6 +252,7 @@ public:
             }
         }
         
+        pendingStart.clear();
         initialized = false;
         DLOG_I(LOG_CORE, "All components shut down");
     }
@@ -242,6 +278,8 @@ public:
         }
         // Erase from containers
         componentMap.erase(itMap);
+        // Remove from the components waiting for their late start
+        pendingStart.erase(std::remove(pendingStart.begin(), pendingStart.end(), comp), pendingStart.end());
         // Remove from initialization order
         initializationOrder.erase(std::remove(initializationOrder.begin(), initializationOrder.end(), comp), initializationOrder.end());
         initializationOrder.shrink_to_fit();
@@ -339,6 +377,63 @@ public:
 
 
 private:
+    /**
+     * Begin the components registered after initializeAll(), dependencies
+     * first, and append them to initializationOrder so that they loop and
+     * shut down like the others. One added while these begin waits for the
+     * next loop.
+     */
+    void startPending() {
+        std::vector<IComponent*> batch;
+        batch.swap(pendingStart);
+        auto waiting = [&batch](const char* depName) {
+            for (auto* c : batch) {
+                if (c && strcmp(c->metadata.name, depName) == 0) return true;
+            }
+            return false;
+        };
+        bool progress = true;
+        while (!batch.empty() && progress) {
+            progress = false;
+            for (size_t i = 0; i < batch.size(); ++i) {
+                IComponent* component = batch[i];
+                bool ready = true;
+                for (const auto& dep : component->getDependencies()) {
+                    if (waiting(dep.name)) { ready = false; break; }
+                }
+                if (!ready) continue;
+                batch.erase(batch.begin() + i);
+                progress = true;
+                startLate(component);
+                break;  // the batch changed: scan it again from the start
+            }
+        }
+        for (auto* component : batch) {
+            DLOG_E(LOG_CORE, "Component %s not started: circular dependency among components added after begin",
+                   component->metadata.name);
+        }
+    }
+
+    void startLate(IComponent* component) {
+        initializationOrder.push_back(component);
+        DLOG_I(LOG_CORE, "Initializing component (added after begin): %s", component->metadata.name);
+        FlightRecorder::instance().setPhase(static_cast<uint16_t>(FlightRecorder::PHASE_INIT | initializationOrder.size()));
+        component->dc_setEventBus(&eventBus);
+        component->dc_setCore(core_);
+        ComponentStatus status = component->begin();
+        if (status != ComponentStatus::Success) {
+            DLOG_E(LOG_CORE, "Failed to initialize component %s: %s",
+                   component->metadata.name, statusToString(status));
+            return;
+        }
+        component->setActive(true);
+        DLOG_I(LOG_CORE, "Component initialized: %s", component->metadata.name);
+        const char* namePtr = component->metadata.name;
+        eventBus.publish(Events::EVENT_COMPONENT_READY, namePtr);
+        component->onComponentsReady(*this);
+        component->afterAllComponentsReady();
+    }
+
     /**
      * Resolve component dependencies using topological sort
      * @return true if dependencies resolved successfully, false if circular dependency
