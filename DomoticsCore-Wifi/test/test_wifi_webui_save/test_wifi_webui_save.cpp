@@ -11,6 +11,7 @@
 #include <DomoticsCore/Core.h>
 #include <DomoticsCore/Wifi.h>
 #include <DomoticsCore/WifiWebUI.h>
+#include <DomoticsCore/WebUI/StreamingContextSerializer.h>
 
 #include <map>
 #include <memory>
@@ -105,6 +106,11 @@ void test_the_card_asks_the_page_for_one_request_a_save(void) {
         if (String(ctx.getContextIdCStr()) == "wifi_settings") {
             found = true;
             TEST_ASSERT_TRUE_MESSAGE(ctx.saveTogether, "the WiFi card does not ask for one request a save");
+            // As the schema route writes it for the page.
+            std::string json;
+            TEST_ASSERT_TRUE(StreamingContextSerializer::serializeTo(ctx,
+                [&json](const uint8_t* b, size_t n) { json.append(reinterpret_cast<const char*>(b), n); return true; }));
+            TEST_ASSERT_TRUE_MESSAGE(json.find("\"saveTogether\":true") != std::string::npos, json.c_str());
         } else {
             TEST_ASSERT_FALSE(ctx.saveTogether);
         }
@@ -244,6 +250,34 @@ void test_a_malformed_save_is_refused(void) {
     TEST_ASSERT_TRUE(saves.empty());
 }
 
+// Half a save, from a page opened before #465 or a script: the name or the
+// password sent alone is refused with a message under its field, so the
+// device neither leaves its network nor stores half a save.
+void test_a_name_or_password_sent_alone_is_refused(void) {
+    buildDevice();
+    const unsigned disconnects = HAL::WiFiImpl::stubWifiState().disconnectCalls;
+    String byName = post("ssid", "Cafe");
+    runFor(400);
+    String byPassword = post("sta_password", "cafe-pass");
+    runFor(10000);
+
+    TEST_ASSERT_TRUE_MESSAGE(byName.indexOf("\"success\":false") >= 0, byName.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(byName.indexOf("\"field\":\"ssid\"") >= 0, byName.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(byName.indexOf("reload the page") >= 0, byName.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(byPassword.indexOf("\"success\":false") >= 0, byPassword.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(byPassword.indexOf("\"field\":\"sta_password\"") >= 0, byPassword.c_str());
+    TEST_ASSERT_TRUE(attempts.empty());
+    TEST_ASSERT_TRUE(saves.empty());
+    TEST_ASSERT_EQUAL_UINT(disconnects, HAL::WiFiImpl::stubWifiState().disconnectCalls);
+    TEST_ASSERT_EQUAL_STRING("Home", wifiPtr->getConfiguredSSID().c_str());
+    TEST_ASSERT_EQUAL_STRING("home-pass", wifiPtr->getConfig().password.c_str());
+
+    // A tick alone is still a save of that tick, as an API script sends it.
+    TEST_ASSERT_TRUE(accepted(post("wifi_enabled", "false")));
+    runFor(200);
+    TEST_ASSERT_FALSE(wifiPtr->isWifiEnabled());
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_the_card_asks_the_page_for_one_request_a_save);
@@ -255,5 +289,6 @@ int main(int, char**) {
     RUN_TEST(test_a_save_of_other_fields_leaves_the_station_alone);
     RUN_TEST(test_the_save_is_stored_at_the_next_loop);
     RUN_TEST(test_a_malformed_save_is_refused);
+    RUN_TEST(test_a_name_or_password_sent_alone_is_refused);
     return UNITY_END();
 }

@@ -5,8 +5,8 @@
 // sent in the same save does not try the network twice.
 //
 // As test_wifi_webui_apply: a save of the card is one request (field
-// "save", #465) through handleWebUIRequest(), a field alone is a save of
-// that field, the loop runs on the stub clock, 100 ms a loop, attempts
+// "save", #465) through handleWebUIRequest(), the name or the password
+// alone is refused, the loop runs on the stub clock, 100 ms a loop, attempts
 // are read from the WiFi stub's record of connect(), and what is stored is
 // what the save callback is handed.
 
@@ -108,9 +108,9 @@ void test_one_save_is_one_attempt(void) {
 // password of the save before does not follow it.
 void test_a_later_name_alone_does_not_keep_the_last_password(void) {
     buildDevice();
-    post("sta_password", "cafe-pass");
+    save("{\"sta_password\":\"cafe-pass\"}");
     runFor(WINDOW_MS);
-    post("ssid", "Library");
+    save("{\"ssid\":\"Library\"}");
     runFor(WINDOW_MS);
 
     TEST_ASSERT_EQUAL_STRING("Library", HAL::WiFiImpl::stubWifiState().lastConnectSSID.c_str());
@@ -137,7 +137,7 @@ void test_saved_unticked_is_stored_not_tried(void) {
 // A name saved empty: refused, nothing tried nor stored, the network kept.
 void test_an_empty_name_is_refused_and_the_network_kept(void) {
     buildDevice();
-    String r = post("ssid", "");
+    String r = save("{\"ssid\":\"\"}");
     runFor(WINDOW_MS);
 
     TEST_ASSERT_TRUE_MESSAGE(r.indexOf("SSID required") >= 0, r.c_str());
@@ -166,7 +166,7 @@ void test_the_tick_in_the_same_save_tries_once(void) {
 // The card shows the network the device is set to, never the password.
 void test_the_card_shows_the_network_set(void) {
     buildDevice();
-    post("ssid", "Cafe");
+    save("{\"ssid\":\"Cafe\"}");
     String data = page->getWebUIData("wifi_settings");
     TEST_ASSERT_TRUE_MESSAGE(data.indexOf("\"ssid\":\"Cafe\"") >= 0, data.c_str());
     TEST_ASSERT_EQUAL_STRING("Cafe", wifiPtr->getConfiguredSSID().c_str());

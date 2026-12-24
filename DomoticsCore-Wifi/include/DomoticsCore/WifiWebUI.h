@@ -172,8 +172,17 @@ public:
                     return "{\"success\":false,\"error\":\"Unknown field\"}";
                 }
             }
+        } else if (field == "ssid" || field == "sta_password") {
+            // The network's name or password alone is half a save: a page
+            // opened before #465, or a script, sends the other half as
+            // another request. Refused, so nothing of it is tried nor stored;
+            // a network is saved whole, in one "save" request.
+            DLOG_W(LOG_WIFI_WEBUI, "'%s' sent alone refused: the network is saved in one save", field.c_str());
+            staSettingsState.reset();
+            return String("{\"success\":false,\"error\":\"The network name and password are saved together: reload the page\",\"field\":\"") +
+                   field + "\"}";
         } else if (!save.take(field, value)) {
-            // One field alone, as a client of the API sends it: a save of that field.
+            // Another field alone, as a client of the API sends it: a save of that field.
             return "{\"success\":false,\"error\":\"Unknown field\"}";
         }
         return applySave(save);

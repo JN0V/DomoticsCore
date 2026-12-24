@@ -777,6 +777,62 @@ void test_a_save_with_no_password_typed_keeps_it_for_the_same_name_only() {
     TEST_ASSERT_EQUAL_STRING("", stored("wifi_pass").c_str());
 }
 
+// Half a save, from a page opened before the update or a script.
+// Given a device on Home with home-pass,
+// When the name Cafe is sent alone, the loop runs 400 ms, then the password
+//      cafe-pass is sent alone, as the fields of a page opened before #465,
+// Then each is refused with a message for the card, the device stays on
+//      Home, half a save is neither tried nor stored, and after a restart
+//      it still looks for Home with home-pass.
+// And in the other order, cafe-pass sent alone is not stored as Home's.
+void test_a_name_or_password_sent_alone_is_refused_and_the_device_stays_on_its_network() {
+    HAL::WiFiImpl::setConnectedForTest(false);
+    Device& first = boot(firmware("", ""));
+    first.run(3);
+    saveFromThePage(first, "Home", "home-pass", true);
+
+    const auto& st = HAL::WiFiImpl::stubWifiState();
+    const unsigned disconnects = st.disconnectCalls + st.disconnectAndOffCalls;
+    const size_t from = g_attempts.size();
+    const String byName = first.postFor("ssid", "Cafe");
+    for (int i = 0; i < 4; ++i) {
+        first.step();
+        TEST_ASSERT_EQUAL_UINT_MESSAGE(disconnects, st.disconnectCalls + st.disconnectAndOffCalls,
+                                       "the device left Home at the name sent alone");
+    }
+    const String byPassword = first.postFor("sta_password", "cafe-pass");
+    first.run(30);
+
+    TEST_ASSERT_TRUE_MESSAGE(strstr(byName.c_str(), "\"success\":false") != nullptr, byName.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(strstr(byName.c_str(), "\"field\":\"ssid\"") != nullptr, byName.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(strstr(byName.c_str(), "saved together") != nullptr,
+                             "the refusal gives the card no message");
+    TEST_ASSERT_TRUE_MESSAGE(strstr(byPassword.c_str(), "\"success\":false") != nullptr, byPassword.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(strstr(byPassword.c_str(), "\"field\":\"sta_password\"") != nullptr,
+                             byPassword.c_str());
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(disconnects, st.disconnectCalls + st.disconnectAndOffCalls, "the device left Home");
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(from, g_attempts.size(), "the device tried a network after half a save");
+    TEST_ASSERT_TRUE(HAL::WiFiImpl::stubbedConnected);
+    TEST_ASSERT_EQUAL_STRING("Home", first.cardSays("ssid").c_str());
+    TEST_ASSERT_EQUAL_STRING("home-pass", first.sys.getWiFi()->getConfig().password.c_str());
+    TEST_ASSERT_EQUAL_STRING("Home", stored("wifi_ssid").c_str());
+    TEST_ASSERT_EQUAL_STRING("home-pass", stored("wifi_pass").c_str());
+
+    // The other order: the password alone first.
+    const String passwordFirst = first.postFor("sta_password", "cafe-pass");
+    first.run(30);
+    TEST_ASSERT_TRUE_MESSAGE(strstr(passwordFirst.c_str(), "\"success\":false") != nullptr, passwordFirst.c_str());
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(from, g_attempts.size(), "the device tried a network after a password sent alone");
+    TEST_ASSERT_EQUAL_STRING("home-pass", first.sys.getWiFi()->getConfig().password.c_str());
+    TEST_ASSERT_EQUAL_STRING("home-pass", stored("wifi_pass").c_str());
+
+    HAL::WiFiImpl::setConnectedForTest(false);
+    Device& d = boot(firmware("", ""));
+    d.run(60);
+    assertTriesOnly(d.startedAt, "Home", "home-pass", "after the restart");
+    TEST_ASSERT_EQUAL_STRING("Home", d.cardSays("ssid").c_str());
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_a_joined_network_wins_at_every_reboot_and_over_a_new_firmware_network);
@@ -796,5 +852,6 @@ int main(int, char**) {
     RUN_TEST(test_a_save_accepted_is_stored_by_a_restart_one_second_later);
     RUN_TEST(test_a_tick_in_the_same_save_as_the_network_is_taken);
     RUN_TEST(test_a_save_with_no_password_typed_keeps_it_for_the_same_name_only);
+    RUN_TEST(test_a_name_or_password_sent_alone_is_refused_and_the_device_stays_on_its_network);
     return UNITY_END();
 }

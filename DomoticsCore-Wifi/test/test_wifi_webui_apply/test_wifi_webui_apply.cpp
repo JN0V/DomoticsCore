@@ -1,8 +1,8 @@
 // A network name or password saved from the WiFi page, with no tick.
 //
 // The page sends one Save of the card as one request (field "save", a JSON
-// object of the fields the person changed, #465); a field sent alone is a
-// save of that field. These tests send them so, through
+// object of the fields the person changed, #465); the name or the password
+// sent alone is refused (half a save). These tests send them so, through
 // WifiWebUI::handleWebUIRequest(), and run the component's loop() through
 // Core::loop() on the stub clock, 100 ms a loop. What the device tries is
 // read from the WiFi stub's record of connect() (connectCalls,
@@ -233,7 +233,7 @@ void test_password_then_name_end_on_the_new_network(void) {
 void test_only_the_name_is_tried_open_and_stored(void) {
     buildDevice("Home", "home-pass", true, 0);
 
-    post("ssid", "Library");
+    save("{\"ssid\":\"Library\"}");
     runFor(WINDOW_MS);
 
     TEST_ASSERT_FALSE_MESSAGE(attempts.empty(), "no attempt within 15 s of the save");
@@ -257,7 +257,7 @@ void test_only_the_name_is_tried_open_and_stored(void) {
 void test_only_the_password_is_tried_and_stored(void) {
     buildDevice("Home", "home-pass", true, 0);
 
-    post("sta_password", "new-pass");
+    save("{\"sta_password\":\"new-pass\"}");
     runFor(WINDOW_MS);
 
     TEST_ASSERT_FALSE_MESSAGE(attempts.empty(), "no attempt within 15 s of the save");
@@ -296,7 +296,7 @@ void test_right_password_from_the_rescue_ap_is_tried_and_stored(void) {
     saves.clear();
     const unsigned stopBefore = st.stopAPCalls;
 
-    post("sta_password", "home-pass");
+    save("{\"sta_password\":\"home-pass\"}");
     for (uint32_t t = 0; t < WINDOW_MS; t += 100) {
         runFor(100);
         TEST_ASSERT_TRUE_MESSAGE(st.apActive, "the rescue AP closed before the network answered");
