@@ -162,6 +162,7 @@ Stops connection attempts, releases a scan still in flight (`scanDelete()` and t
 | `disconnect()` | `void disconnect()` | Manually disconnect from WiFi |
 | `reconnect()` | `void reconnect()` | Request reconnection (non-blocking) |
 | `isConnectionInProgress()` | `bool isConnectionInProgress() const` | True if a connection attempt is active |
+| `lastAttemptUsed()` | `bool lastAttemptUsed(const String& ssid, const String& password) const` | True if the last station attempt the component started used this name and password. A station can report connected with no attempt on its current settings (still on the network it was on when they changed) |
 | `enableWifi()` | `bool enableWifi(bool enable = true)` | Enable or disable STA mode, calls `updateWifiMode()` |
 
 ### AP Management

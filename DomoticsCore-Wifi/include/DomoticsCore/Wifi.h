@@ -119,6 +119,8 @@ private:
     bool rescueWarned_ = false;              // the "no valid AP password" warning, once an outage
     bool rescueAttemptDue_ = false;          // new settings saved through the rescue AP: try them now
     uint32_t lastAttemptAt_ = 0;             // when the last station attempt started (getMillis)
+    String lastAttemptSsid_;                 // the name and password of that attempt
+    String lastAttemptPassword_;
 
     // A network name or password saved from a page (applySTASettingsSoon()):
     // held at once, tried and saved once the save has settled, so that the
@@ -508,6 +510,17 @@ public:
     
     bool isConnectionInProgress() const {
         return isConnecting;
+    }
+
+    /**
+     * @brief Whether the last station attempt this component started used
+     * this name and password. A station can report connected with no attempt
+     * on its current settings (still on the network it was on when they
+     * changed): this tells a connection to them from that one.
+     */
+    bool lastAttemptUsed(const String& attemptSsid, const String& attemptPassword) const {
+        return !lastAttemptSsid_.isEmpty() && lastAttemptSsid_ == attemptSsid &&
+               lastAttemptPassword_ == attemptPassword;
     }
     
     String getDetailedStatus() const {
@@ -1208,6 +1221,8 @@ private:
         isConnecting = true;
         connectionStartTime = HAL::Platform::getMillis();
         lastAttemptAt_ = connectionStartTime;
+        lastAttemptSsid_ = ssid;
+        lastAttemptPassword_ = password;
         connectionTimer.reset();
     }
     

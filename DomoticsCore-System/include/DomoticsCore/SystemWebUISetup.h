@@ -13,6 +13,7 @@
 #include <DomoticsCore/Logger.h>
 #include <DomoticsCore/Platform_HAL.h>
 #include "SystemConfig.h"
+#include "SystemPersistence.h"  // isPageNetwork()
 
 // Storage component (optional)
 #if __has_include(<DomoticsCore/Storage.h>)
@@ -271,8 +272,20 @@ inline void setupWebUIProviders(
 #if WEBUI_SETUP_HAS_STORAGE
     std::function<void(const Components::WifiConfig&)> saveWifiConfig;
     if (wifi && storage) {
-        saveWifiConfig = [storage](const Components::WifiConfig& cfg) {
+        // wifi_joined: the stored network was saved from the page and the
+        // device joined it, so the next boot tries it over the firmware's
+        // (loadWifiConfig). A save that stores another name or password, or
+        // the firmware's network, clears it, before the network is written.
+        const String fwSsid = config.wifiSSID;
+        const String fwPass = config.wifiPassword;
+        saveWifiConfig = [storage, fwSsid, fwPass](const Components::WifiConfig& cfg) {
             DLOG_I(LOG_WEBUI_SETUP, "Saving WiFi config");
+            const bool sameNetwork = storage->getString("wifi_ssid", "") == cfg.ssid &&
+                                     storage->getString("wifi_pass", "") == cfg.password;
+            if ((!sameNetwork || !isPageNetwork(fwSsid, fwPass, cfg.ssid, cfg.password)) &&
+                storage->getBool("wifi_joined", false)) {
+                storage->putBool("wifi_joined", false);
+            }
             storage->putString("wifi_ssid", cfg.ssid);
             storage->putString("wifi_pass", cfg.password);
             storage->putBool("wifi_autocon", cfg.autoConnect);
@@ -282,6 +295,23 @@ inline void setupWebUIProviders(
             storage->putInt("wifi_rescue", (int32_t)cfg.rescueAPDelay);
         };
         wifi->setConfigSaveCallback(saveWifiConfig);
+
+        // Joined: connected after an attempt on the name and password the
+        // page saved. The event does not always follow an attempt (the STA
+        // fallback timer of a low-heap AP+STA mode update reports a station
+        // still on the network it was on at the save), so the last attempt
+        // must have used them.
+        core.getEventBus().subscribe(WifiEvents::EVENT_STA_CONNECTED, [storage, wifi, fwSsid, fwPass](const void* payload) {
+            if (!payload || !*static_cast<const bool*>(payload)) return;
+            if (storage->getBool("wifi_joined", false)) return;
+            const Components::WifiConfig now = wifi->getConfig();
+            if (!isPageNetwork(fwSsid, fwPass, now.ssid, now.password)) return;
+            if (!wifi->lastAttemptUsed(now.ssid, now.password)) return;
+            if (storage->getString("wifi_ssid", "") != now.ssid ||
+                storage->getString("wifi_pass", "") != now.password) return;
+            storage->putBool("wifi_joined", true);
+            DLOG_I(LOG_WEBUI_SETUP, "Joined the WiFi network saved from the page: %s", now.ssid.c_str());
+        });
     }
 #endif
     if (HAL::getFreeHeap() < MIN_HEAP_PER_PROVIDER) {
