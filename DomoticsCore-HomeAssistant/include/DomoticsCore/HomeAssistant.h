@@ -194,6 +194,7 @@ public:
             publishNextDiscovery();
             return;
         }
+        if (announceNextAttributesTopic()) return;
         if (pendingPublishes.empty()) return;
 
         size_t sent = 0;
@@ -469,7 +470,21 @@ public:
         
         String payload;
         serializeJson(attributes, payload);
-        publishOrHold(entity, payload, true);
+        if (!publishOrHold(entity, payload, true)) return;
+        // Home Assistant reads attributes only from the topic a document names.
+        // The first ones published make the document name the generated topic:
+        // sent again if it already went out, or at the next discovery if they
+        // are held. Once only — later publishes leave the document alone.
+        // Sent from loop(), one a turn, not from here: twenty first publishes
+        // in one turn would put forty events on a queue that holds 32, and the
+        // oldest — attributes and states of the same turn — would be lost.
+        HAL::Platform::LockGuard guard(storeLock);
+        if (entity->attributesPublished) return;
+        entity->attributesPublished = true;
+        if (!entity->jsonAttributesTopic.isEmpty()) return;  // already named, by hand
+        // A discovery pass that has yet to reach the entity clears this when
+        // it sends the document, so the document never leaves twice.
+        if (mqttConnected) entity->attributesAnnouncePending = true;
     }
     
     // ========== Availability ==========
@@ -679,17 +694,31 @@ private:
     // allowed on the smaller heap, and a hold over it is refused aloud.
     static constexpr uint16_t MAX_HELD_BYTES = 2048;
 
-    // Publish now, or hold until the broker is back.
-    void publishOrHold(HAEntity* entity, const String& payload, bool attributes) {
+    // Publish now, or hold until the broker is back. False when refused.
+    bool publishOrHold(HAEntity* entity, const String& payload, bool attributes) {
         if (mqttConnected) {
             // This value is newer than anything the outage held for the same
             // topic, and the drain may not have reached that slot yet: leaving
             // it would republish the older one over this one, retained.
             dropHeldSlot(entity, attributes);
-            sendToBroker(entity, payload, attributes);
-            return;
+            return sendToBroker(entity, payload, attributes);
         }
-        holdForReconnect(entity, payload, attributes);
+        return holdForReconnect(entity, payload, attributes);
+    }
+
+    // Sends again the document of one entity whose first attributes were
+    // published after it went out, now naming their topic. One a turn, as a
+    // discovery pass does: true when one was sent.
+    bool announceNextAttributesTopic() {
+        for (const auto& entity : entities) {
+            if (!entity->attributesAnnouncePending) continue;
+            JsonDocument deviceDoc;
+            JsonObject device = deviceDoc.to<JsonObject>();
+            buildDeviceInfo(device);
+            publishEntityDiscovery(entity.get(), device);
+            return true;
+        }
+        return false;
     }
 
     void dropHeldSlot(HAEntity* entity, bool attributes) {
@@ -745,7 +774,7 @@ private:
         return 0;
     }
 
-    void holdForReconnect(HAEntity* entity, const String& payload, bool attributes) {
+    bool holdForReconnect(HAEntity* entity, const String& payload, bool attributes) {
         HAL::Platform::LockGuard guard(storeLock);
         // The event field is the ceiling at send time, so refuse it here too
         // rather than hold bytes that could never leave.
@@ -754,12 +783,12 @@ private:
                    entity->id.c_str(), (unsigned)payload.length(),
                    (unsigned)(MQTT_EVENT_PAYLOAD_SIZE - 1));
             stats.statesRefused++;
-            return;
+            return false;
         }
 
         if (!heldTopicFits(entity, attributes)) {
             stats.statesRefused++;
-            return;
+            return false;
         }
 
         // Against the budget, counting what this payload would replace rather
@@ -769,7 +798,7 @@ private:
             DLOG_W(LOG_HA, "Held payloads are at %u B of %u: dropping the one for '%s'",
                    (unsigned)heldBytes, (unsigned)MAX_HELD_BYTES, entity->id.c_str());
             stats.statesRefused++;
-            return;
+            return false;
         }
 
         // A String whose allocation fails invalidates to empty, and an empty
@@ -779,7 +808,7 @@ private:
         if (copy.length() != payload.length()) {
             DLOG_W(LOG_HA, "Out of memory holding a payload for '%s': dropped", entity->id.c_str());
             stats.statesRefused++;
-            return;
+            return false;
         }
         // One slot per entity and topic, overwritten: a state is
         // last-value-wins, so only the newest is worth sending when the link
@@ -790,13 +819,14 @@ private:
                 heldBytes -= static_cast<uint16_t>(held.payload.length());
                 held.payload = std::move(copy);
                 heldBytes += static_cast<uint16_t>(held.payload.length());
-                return;
+                return true;
             }
         }
         heldBytes += static_cast<uint16_t>(copy.length());
         pendingPublishes.push_back(PendingPublish{entity, std::move(copy), attributes});
         DLOG_D(LOG_HA, "MQTT down, holding %s for '%s'",
                attributes ? "attributes" : "state", entity->id.c_str());
+        return true;
     }
 
     /**
@@ -996,12 +1026,32 @@ private:
             DLOG_W(LOG_HA, "Entity '%s': entity_category '%s' is not one Home Assistant accepts; left out",
                    entity->id.c_str(), entity->entityCategory.c_str());
         }
+        // This document names whatever attributes were published: an
+        // announcement still waiting for loop() would only send it twice.
+        entity->attributesAnnouncePending = false;
         JsonDocument doc;
         entity->buildDiscoveryPayload(doc, config.nodeId, config.discoveryPrefix, 
                                      device, config.availabilityTopic);
         
         String payload;
         serializeJson(doc, payload);
+        // The generated attributes topic is the component's own addition, made
+        // when attributes were published: when it alone takes the document over
+        // the event field, the entity is still announced, without it, rather
+        // than lost to Home Assistant at the next removal. A topic set by hand
+        // is the caller's: never dropped, refused aloud with the rest.
+        if (payload.length() >= MQTT_EVENT_PAYLOAD_SIZE && entity->attributesPublished
+            && entity->jsonAttributesTopic.isEmpty() && doc["json_attr_t"].is<const char*>()) {
+            doc.remove("json_attr_t");
+            String without;
+            serializeJson(doc, without);
+            if (without.length() < MQTT_EVENT_PAYLOAD_SIZE) {
+                DLOG_W(LOG_HA, "Discovery for '%s' is %u bytes with its attributes topic, over the %u-byte event field: "
+                       "sent without it, so Home Assistant does not show its attributes",
+                       entity->id.c_str(), (unsigned)payload.length(), (unsigned)(MQTT_EVENT_PAYLOAD_SIZE - 1));
+                payload = std::move(without);
+            }
+        }
         char topic[HA_TOPIC_BUF_SIZE];
         char stateTopic[HA_TOPIC_BUF_SIZE];
         if (!topicFitsTheWire(entity->getDiscoveryTopic(topic, sizeof(topic), config.nodeId,

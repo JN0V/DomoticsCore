@@ -55,7 +55,17 @@ public:
     String valueTemplate;       // applied to the state topic's payload
     String jsonAttributesTopic; // a JSON payload that becomes the entity's attributes
     bool useAvailability = true;
-    
+
+    // Set by the component once attributes were published (or held) for this
+    // entity: from then on the document names the generated attributes topic
+    // too. An entity that never publishes attributes keeps a document without
+    // the key, so its size is unchanged.
+    bool attributesPublished = false;
+    // Set by the component when that first publish found the document already
+    // sent: the next loop() turn without a discovery pass sends it again, one
+    // entity a turn, and any document built for the entity clears it.
+    bool attributesAnnouncePending = false;
+
     // Topic generation (zero-heap: snprintf into caller-provided buffer).
     // Each returns the length the topic needed, so a caller can tell a fit from
     // a cut with one compare — a cut topic is never the topic that was meant.
@@ -119,7 +129,7 @@ public:
 
         addEntityCategory(doc);
         if (!valueTemplate.isEmpty()) doc["val_tpl"] = valueTemplate;
-        addAttributesTopic(doc);
+        addAttributesTopic(doc, nodeId.c_str(), discoveryPrefix.c_str());
     }
 
     /**
@@ -145,8 +155,18 @@ protected:
     void addEntityCategory(JsonDocument& doc) const {
         if (!entityCategory.isEmpty() && entityCategoryIsValid()) doc["ent_cat"] = entityCategory;
     }
-    void addAttributesTopic(JsonDocument& doc) const {
-        if (!jsonAttributesTopic.isEmpty()) doc["json_attr_t"] = jsonAttributesTopic;
+    // The topic set by hand, else the generated one once attributes were
+    // published there: Home Assistant reads attributes only where told to.
+    void addAttributesTopic(JsonDocument& doc, const char* nodeId, const char* discoveryPrefix) const {
+        if (!jsonAttributesTopic.isEmpty()) {
+            doc["json_attr_t"] = jsonAttributesTopic;
+            return;
+        }
+        if (!attributesPublished) return;
+        char buf[HA_TOPIC_BUF_SIZE];
+        const int needed = getAttributesTopic(buf, sizeof(buf), nodeId, discoveryPrefix);
+        // A cut topic is not where the attributes went: name none rather than a wrong one.
+        if (needed > 0 && (size_t)needed < sizeof(buf)) doc["json_attr_t"] = buf;
     }
 
     // Writes the key only where the value differs from what an absent key means.

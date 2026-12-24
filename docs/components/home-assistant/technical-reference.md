@@ -289,6 +289,21 @@ void publishAttributes(const String& id, const JsonDocument& attributes);
 Publishes additional attributes as JSON to the entity's attributes topic. Always
 retained, and held through an outage on the same terms as a state.
 
+Home Assistant reads attributes only from the topic the entity's discovery
+document names (`json_attr_t`). With no `jsonAttributesTopic` set by hand, the
+first attributes published make the document name the generated topic,
+`<prefix>/<component>/<node_id>/<id>/attributes`: if the document already went
+out it is sent once more, from `loop()`, one entity a turn after any discovery
+pass, so many first publishes in one turn do not overflow the event queue; and
+attributes held while the broker is down are named by the discovery of the next
+connection. Later publishes do not send the
+document again, and an entity that never publishes attributes keeps a document
+without the key. A publish that is refused (over the event field, no heap)
+announces nothing. A document that the generated topic alone takes over the
+event field is sent without it, with a warning, so the entity stays announced
+(Home Assistant then shows no attributes for it); a topic set by hand is never
+left out.
+
 ### Holding a state through an outage
 
 A state is last-value-wins, and the broker keeps the last one it received. If the
@@ -427,7 +442,9 @@ static constexpr size_t HA_TOPIC_BUF_SIZE = 128;
 | `entityCategory` | `String` | `""` | `"diagnostic"` or `"config"`; emitted as `ent_cat` when set |
 | `stateTopicOverride` | `String` | `""` | Replaces the generated state topic when set: several entities can read one JSON payload |
 | `valueTemplate` | `String` | `""` | Emitted as `val_tpl`; the expression Home Assistant applies to the state topic's payload |
-| `jsonAttributesTopic` | `String` | `""` | Emitted as `json_attr_t`; a JSON payload there becomes the entity's attributes |
+| `jsonAttributesTopic` | `String` | `""` | Emitted as `json_attr_t`; a JSON payload there becomes the entity's attributes. Left empty, `json_attr_t` names the generated attributes topic once `publishAttributes()` has been called for the entity |
+| `attributesPublished` | `bool` | `false` | Set by the component when attributes were published or held for the entity; the document then names the attributes topic |
+| `attributesAnnouncePending` | `bool` | `false` | Set by the component when the first attributes found the document already sent; `loop()` sends it again and clears it |
 | `useAvailability` | `bool` | `true` | `false` leaves the availability block out, so the entity stays readable while the device is offline |
 
 The five discovery fields above are emitted only when set; an entity that sets none of them produces the same document as before they existed. `stateTopicOverride` and `jsonAttributesTopic` also redirect `getStateTopic()` and `getAttributesTopic()`, so `publishState()`, `publishStateJson()` and `publishAttributes()` land where the discovery config told Home Assistant to read. `entityCategory` accepts `"diagnostic"` and `"config"`; any other value is left out of the document with a warning, since Home Assistant would reject the whole config. Set the fields through `HomeAssistantComponent::entity(id)` after `add*()` and before the connect that publishes discovery; after it, `republishEntity(id)`.
@@ -468,7 +485,7 @@ virtual void buildDiscoveryPayload(JsonDocument& doc, const String& nodeId,
                                    const String& availabilityTopic) const;
 ```
 
-The base implementation adds: `name`, `uniq_id`, `stat_t`, `ic` (if set), `dev_cla` (if set), `dev` (device registry object), and `avty_t` unless `useAvailability` is false; then, only when set, `ent_cat`, `val_tpl` and `json_attr_t`.
+The base implementation adds: `name`, `uniq_id`, `stat_t`, `ic` (if set), `dev_cla` (if set), `dev` (device registry object), and `avty_t` unless `useAvailability` is false; then, only when set, `ent_cat` and `val_tpl`; and `json_attr_t` when set or when attributes were published (`attributesPublished`, the generated attributes topic).
 
 Every key is written in the short form Home Assistant documents for MQTT discovery and expands on receipt (`stat_t` is `state_topic`, `cmd_t` is `command_topic`, `uniq_id` is `unique_id`, `dev` is `device` with `ids`, `mf`, `mdl`, `sw`, `cu`, `sa`; `pl_` is `payload_`, `_tpl` is `_template`, `avty` is `availability`, `cod_arm_req` is `code_arm_required`, `sup_feat` is `supported_features`). A config crosses the EventBus in a 699-character field and, on ESP8266, PubSubClient's 768-byte packet buffer; the long spellings put an alarm control panel over both. The full list is in Home Assistant's MQTT discovery documentation.
 
@@ -636,7 +653,7 @@ Trigger-only action (restart, calibrate, etc.).
 Buttons build the base document and then remove `stat_t` and `val_tpl`:
 
 - `name`, `uniq_id`, `icon`, `device_class`, `device`, `avty_t` (unless `useAvailability` is false)
-- `ent_cat` and `json_attr_t`, when set
+- `ent_cat` when set, and `json_attr_t` when set or when attributes were published
 - `cmd_t`
 - `pl_prs`, only when changed from `"PRESS"`
 
