@@ -103,6 +103,7 @@ Each `*_Platform.h` file MUST:
 | `NTP_HAL.h` | NTP | `DomoticsCore-NTP/include/DomoticsCore/` | ✅ | ✅ | ✅ |
 | `Storage_HAL.h` | Storage | `DomoticsCore-Storage/include/DomoticsCore/` | ✅ | ✅ | ✅ |
 | `Update_HAL.h` | OTA | `DomoticsCore-OTA/include/DomoticsCore/` | ✅ | ✅ | ✅ |
+| `InstallRecord_HAL.h` | OTA | `DomoticsCore-OTA/include/DomoticsCore/` | ✅ | ✅ | ✅ |
 
 **Note:** Each HAL routing header is located within its component's include directory, not centralized. The `Platform_HAL.h` in Core serves as the root platform detection header that all other HAL files depend on.
 
