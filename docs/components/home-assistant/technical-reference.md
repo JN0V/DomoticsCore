@@ -359,6 +359,18 @@ States are not held during a pass: one published before its entity's document
 reaches the broker first, and Home Assistant reads it, retained, when the
 document makes it subscribe. `removeDiscovery()` cancels a pass still running.
 
+`loop()` also waits while MQTT's publish queue lacks room for what one call may
+hand it: the message limit defers each document to that queue, which drops
+what does not fit, so a pass that outran it lost its last entities for good.
+The attributes announcements and the store's drain wait the same way.
+
+A rename from the settings page calls `retireDiscovery()` before `setConfig()`:
+the removals under the old prefix and node id are sent from `loop()`, one per
+call and before any new document, instead of all at once, which overflowed the
+event queue past about 30 entities and left the first ones as ghosts. They wait
+through an outage, and a rename back to a name still being cleared cancels its
+removals.
+
 Two orderings the store relies on and does not enforce:
 
 - a value that reached MQTT's own offline queue just before the component
