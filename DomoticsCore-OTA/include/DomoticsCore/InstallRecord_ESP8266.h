@@ -11,6 +11,13 @@
  * erased flash (0xFF) and LittleFS cannot mount it: the record was then never
  * kept, and the same firmware was installed at every check. Such an area holds
  * nothing to lose, so the write formats it, and only it.
+ *
+ * The scan yields and the format takes seconds: both run only where the core
+ * lets the caller yield (loop(), where a check from the update address
+ * installs). A web upload commits from the async server's callback, in the
+ * network stack's context, where yield() panics: there the write returns
+ * false as before #472. An upload's record is empty, and no record already
+ * means no check skips, so nothing is lost by it.
  */
 
 #if DOMOTICS_PLATFORM_ESP8266
@@ -18,6 +25,7 @@
 #include <Arduino.h>
 #include <LittleFS.h>
 #include <flash_hal.h>
+#include <coredecls.h>  // can_yield()
 
 namespace DomoticsCore {
 namespace HAL {
@@ -73,7 +81,8 @@ inline bool read(String& url, String& fingerprint) {
 
 inline bool write(const String& url, const String& fingerprint) {
     if (!mountNoFormat()) {
-        if (!fileAreaErased() || !LittleFS.format() || !mountNoFormat()) {
+        // Not from loop() (a web upload's callback): no scan, no format.
+        if (!can_yield() || !fileAreaErased() || !LittleFS.format() || !mountNoFormat()) {
             return false;
         }
     }
