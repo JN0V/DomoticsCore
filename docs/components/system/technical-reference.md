@@ -1,14 +1,14 @@
 <!-- workline
 sources: [DomoticsCore-System/include/DomoticsCore/System.h, DomoticsCore-System/include/DomoticsCore/SystemConfig.h, DomoticsCore-System/include/DomoticsCore/SystemPersistence.h, DomoticsCore-System/include/DomoticsCore/SystemTelemetry.h, DomoticsCore-System/include/DomoticsCore/SystemWebUISetup.h, DomoticsCore-System/library.json]
 checked: 5adaa1e
-judged: 3d44cff
+judged: 6f02f00
 verified: agent:documentalist
 -->
 # DomoticsCore-System -- Technical Reference
 
 > **All development MUST comply with the [DomoticsCore Constitution](../../../.specify/memory/constitution.md).**
 
-This document is the exhaustive API and behavior reference for the `DomoticsCore-System` component (v1.12.0). It covers every public class, struct, enum, method, configuration field, LED pattern, state transition, persistence key, event orchestration rule, and WebUI integration detail.
+This document is the exhaustive API and behavior reference for the `DomoticsCore-System` component (v1.12.1). It covers every public class, struct, enum, method, configuration field, LED pattern, state transition, persistence key, event orchestration rule, and WebUI integration detail.
 
 **Last verified against source:** 2026-03-10
 
