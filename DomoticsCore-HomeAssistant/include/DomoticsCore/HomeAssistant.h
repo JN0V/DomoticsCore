@@ -190,6 +190,14 @@ public:
         // held a few per loop: the event queue never holds the whole burst.
         if (!mqttConnected) return;
         HAL::Platform::LockGuard guard(storeLock);
+        // Each send below lands on MQTT's queue whenever the message limit or
+        // the socket defers it, and that queue drops what does not fit: a pass
+        // that outruns it loses its last documents for good (#422). Nothing
+        // leaves here until the queue has room for it.
+        if (!brokerHasRoom()) return;
+        // A rename's removals leave before the new documents, one a turn: at
+        // once, forty of them outgrew the event queue and the oldest were lost.
+        if (clearNextRetired()) return;
         if (discoveryPending) {
             publishNextDiscovery();
             return;
@@ -542,7 +550,34 @@ public:
             mqttPublish(topic, "", 0, config.retainDiscovery);  // Empty payload removes entity
         }
     }
-    
+
+    /**
+     * @brief Clear, paced from loop(), the documents under today's prefix and node id.
+     *
+     * For a rename: call it before setConfig() moves the prefix or the node id,
+     * then publishDiscovery(). loop() sends one removal a turn, before any new
+     * document, and only while MQTT's queue has room, so every entity is
+     * cleared however many there are. Kept across a broker outage: they leave
+     * after the reconnection. A later rename back to these names cancels them.
+     */
+    void retireDiscovery() {
+        HAL::Platform::LockGuard guard(storeLock);
+        for (const auto& pass : retiredPasses) {
+            if (strcmp(pass.prefix, config.discoveryPrefix) == 0 &&
+                strcmp(pass.nodeId, config.nodeId) == 0) {
+                return;  // already being cleared, from its start
+            }
+        }
+        RetiredPass pass{};
+        HA::setField(pass.prefix, config.discoveryPrefix, sizeof(pass.prefix));
+        HA::setField(pass.nodeId, config.nodeId, sizeof(pass.nodeId));
+        pass.next = 0;
+        retiredPasses.push_back(pass);
+    }
+
+    /** @brief True while removals of a previous prefix or node id remain to send. */
+    bool isRetirePending() const { return !retiredPasses.empty(); }
+
     /**
      * @brief Republish single entity discovery
      */
@@ -566,6 +601,19 @@ public:
         const bool handedBackAsHeld =
             strncmp(cfg.availabilityTopic, config.availabilityTopic, HA::MAX_AVAIL_TOPIC) == 0;
         config = cfg;
+        {
+            // Back to names still being cleared: their removals would now
+            // clear the documents this config is about to send.
+            HAL::Platform::LockGuard guard(storeLock);
+            for (auto it = retiredPasses.begin(); it != retiredPasses.end(); ) {
+                if (strcmp(it->prefix, config.discoveryPrefix) == 0 &&
+                    strcmp(it->nodeId, config.nodeId) == 0) {
+                    it = retiredPasses.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+        }
         // "Named" is decided by what the caller HANDED us, before this function
         // generates a topic of its own. The WebUI clears the field so the topic
         // follows a new nodeId; generating one here and then calling it named
@@ -677,6 +725,47 @@ private:
     // handler, twenty of them outgrow an ESP8266's heap before any is written.
     bool discoveryPending = false;
     size_t discoveryNext = 0;
+
+    // The names a rename left, each cleared entity by entity from loop().
+    struct RetiredPass {
+        char prefix[HA::MAX_DISCOVERY_PREFIX];
+        char nodeId[HA::MAX_NODE_ID];
+        size_t next;
+    };
+    std::vector<RetiredPass> retiredPasses;
+
+    // Sends the next removal of the oldest retired name: true when one went.
+    bool clearNextRetired() {
+        while (!retiredPasses.empty()) {
+            RetiredPass& pass = retiredPasses.front();
+            while (pass.next < entities.size()) {
+                HAEntity* entity = entities[pass.next++].get();
+                char topic[HA_TOPIC_BUF_SIZE];
+                if (!topicFitsTheWire(entity->getDiscoveryTopic(topic, sizeof(topic), pass.nodeId,
+                                                                pass.prefix), entity->id.c_str())) continue;
+                mqttPublish(topic, "", 0, config.retainDiscovery);  // Empty payload removes entity
+                if (pass.next >= entities.size()) retiredPasses.erase(retiredPasses.begin());
+                return true;
+            }
+            retiredPasses.erase(retiredPasses.begin());
+        }
+        return false;
+    }
+
+    // Room on MQTT's queue for what one loop() may hand it, and one more still
+    // crossing the event queue. Each message is costed at the largest the
+    // event fields allow, so the check never needs the payload in hand.
+    static constexpr size_t MESSAGE_COST_BOUND = MQTT_EVENT_TOPIC_SIZE + MQTT_EVENT_PAYLOAD_SIZE + 64;
+    static constexpr size_t MESSAGES_IN_FLIGHT = FLUSH_PER_LOOP + 1;
+    bool brokerHasRoom() {
+        IComponent* found = dc_registry ? dc_registry->getComponent("MQTT") : nullptr;
+        const MQTTComponent* mqtt = static_cast<MQTTComponent*>(found);
+        if (!mqtt || mqtt->getQueuedMessageCount() == 0) return true;
+        const uint16_t maxCount = mqtt->getConfig().maxQueueSize;
+        if (maxCount > 0 && mqtt->getQueuedMessageCount() + MESSAGES_IN_FLIGHT > maxCount) return false;
+        return mqtt->getQueuedBytes() + MESSAGES_IN_FLIGHT * MESSAGE_COST_BOUND
+               <= HAL::MQTT::kQueueByteBudget;
+    }
 
     void publishNextDiscovery() {
         if (discoveryNext < entities.size()) {
