@@ -207,6 +207,22 @@ void test_the_firmware_is_told_true_and_warned() {
     TEST_ASSERT_TRUE_MESSAGE(aWarningNames("dev/m2"), "no warning names dev/m2, which gave way");
 }
 
+// What one queue entry costs beyond its topic and payload, as the component
+// counts it: one message queued during a loss on a device of its own, its
+// bytes less its topic and payload.
+static size_t queueEntryOverhead() {
+    Device probe(queueConfig(100, 0));
+    probe.connectLink();
+    probe.loseLink();
+    const char* topic = "probe/backlog/s00";
+    const std::string payload(10, 'z');
+    TEST_ASSERT_TRUE_MESSAGE(probe.mqtt.publish(topic, String(payload.c_str())),
+                             "setup: a 10-byte message was refused during the loss");
+    TEST_ASSERT_EQUAL_size_t_MESSAGE(1, probe.mqtt.getQueuedMessageCount(),
+                                     "setup: the measuring message is not waiting");
+    return probe.mqtt.getQueuedBytes() - strlen(topic) - payload.size();
+}
+
 // ---------------------------------------------------------------------------
 // Scenario: Byte budget
 // Given a lost link and 28 messages s01 to s28 with a 200-byte payload waiting
@@ -214,36 +230,55 @@ void test_the_firmware_is_told_true_and_warned() {
 // Then the broker receives s05 to s28, then that message: the 4 oldest gave
 //   way, and no more
 //
+// The scenario's 200 bytes assume an entry smaller than the native stub's
+// (its String is larger than the board's): at 200 bytes only 26 fit in the
+// budget. The payload of the 28 is therefore sized from the entry's real
+// cost, measured, so that the 28 fit and the 900-byte message needs exactly
+// 4 of them gone, as the scenario means: 187 bytes for an 88-byte entry.
+//
 // Clauses and what holds them:
 // - a lost link: connected, then the client drops and loop() notices it;
-// - 28 messages of 200 bytes waiting: each accepted, the queue counts 28 and
-//   holds 28 x 289 bytes (17-character topic, 200 bytes, the 72-byte entry),
-//   so the 900-byte one (989 bytes) needs exactly 4 of them gone in the
-//   8192-byte budget; the count limit (100) is not what binds;
+// - 28 messages waiting, the budget near full: each accepted, the queue
+//   counts 28 and holds 28 times one entry's cost; the count limit (100) is
+//   not what binds;
+// - the 900-byte one needs exactly 4 gone: 24 entries and it fit in the
+//   budget, 25 and it do not (asserted on the measured cost);
 // - the 4 oldest, no more, then that message: the topics received after the
 //   return equal s05..s28 then the large one, in that order.
 // Cheapest wrong change: refusing the large message (today) receives s01 to
 // s28; letting the whole queue go receives the large message alone; letting
-// 5 go misses s05.
+// 5 go misses s05; letting 3 go overflows the budget.
 // ---------------------------------------------------------------------------
 void test_byte_budget_the_four_oldest_give_way() {
+    const size_t entry = queueEntryOverhead();
+    const size_t budget = HAL::MQTT::kQueueByteBudget;
+    const size_t topicLen = strlen("probe/backlog/s01");   // every topic here is 17 characters
+    const size_t largeCost = strlen("probe/backlog/big") + 900 + entry;
+    TEST_ASSERT_TRUE_MESSAGE(largeCost < budget, "setup: the 900-byte message alone exceeds the budget");
+    size_t cost = (budget - largeCost) / 24;            // 24 entries and the large one fit
+    if (cost > budget / 28) cost = budget / 28;          // 28 entries fit
+    TEST_ASSERT_TRUE_MESSAGE(25 * cost + largeCost > budget,
+                             "setup: no payload size makes exactly 4 give way");
+    TEST_ASSERT_TRUE_MESSAGE(cost > topicLen + entry, "setup: no room for a payload");
+    const size_t payloadLen = cost - topicLen - entry;
+
     Device d(queueConfig(100, 0));
     d.connectLink();
     d.loseLink();
 
-    const std::string small(200, 'x');
+    const std::string small(payloadLen, 'x');
     std::string expected;
     for (int i = 1; i <= 28; i++) {
         char topic[32];
         snprintf(topic, sizeof(topic), "probe/backlog/s%02d", i);
         TEST_ASSERT_TRUE_MESSAGE(d.mqtt.publish(topic, String(small.c_str())),
-                                 "setup: a 200-byte message was refused");
+                                 "setup: one of the 28 waiting messages was refused");
         if (i >= 5) expected += std::string(topic) + ",";
     }
     expected += "probe/backlog/big";
     TEST_ASSERT_EQUAL_size_t_MESSAGE(28, d.mqtt.getQueuedMessageCount(), "setup: 28 not waiting");
-    TEST_ASSERT_EQUAL_size_t_MESSAGE(28 * 289, d.mqtt.getQueuedBytes(),
-                                     "setup: the waiting messages do not cost what the budget assumes");
+    TEST_ASSERT_EQUAL_size_t_MESSAGE(28 * cost, d.mqtt.getQueuedBytes(),
+                                     "setup: the waiting messages do not cost what was measured");
 
     const std::string large(900, 'y');
     d.mqtt.publish("probe/backlog/big", String(large.c_str()));
