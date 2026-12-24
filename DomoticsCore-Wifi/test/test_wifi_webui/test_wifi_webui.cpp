@@ -232,7 +232,8 @@ void test_sta_enable_with_ssid_succeeds(void) {
     // After setting SSID, enabling STA should work
     
     // First set SSID
-    auto ssidParams = makeParams("ssid", "TestNetwork");
+    // The network is saved in one save (#465): its name alone is refused
+    auto ssidParams = makeParams("save", "{\"ssid\":\"TestNetwork\"}");
     String ssidResult = wifiWebUI->handleWebUIRequest("wifi_settings", "/api/wifi", "POST", ssidParams);
     JsonDocument ssidDoc;
     deserializeJson(ssidDoc, ssidResult);
@@ -261,11 +262,9 @@ void test_ap_disable_triggers_mode_change(void) {
     TEST_ASSERT_TRUE_MESSAGE(wifi->isAPEnabled(), "Should start in AP mode");
     
     // First set STA credentials (like user would in WebUI)
-    auto ssidParams = makeParams("ssid", "TestNetwork");
+    // (the name and the password in one save, #465)
+    auto ssidParams = makeParams("save", "{\"ssid\":\"TestNetwork\",\"sta_password\":\"testpass123\"}");
     wifiWebUI->handleWebUIRequest("wifi_settings", "/api/wifi", "POST", ssidParams);
-    
-    auto passParams = makeParams("sta_password", "testpass123");
-    wifiWebUI->handleWebUIRequest("wifi_settings", "/api/wifi", "POST", passParams);
     
     // Now disable AP - this is what triggers the crash on ESP8266
     auto params = makeParams("ap_enabled", "false");
@@ -286,11 +285,9 @@ void test_ap_disable_applies_sta_credentials(void) {
     // Bug: STA credentials were not applied when disabling AP
     
     // Set STA credentials first
-    auto ssidParams = makeParams("ssid", "MyNetwork");
+    // (the name and the password in one save, #465)
+    auto ssidParams = makeParams("save", "{\"ssid\":\"MyNetwork\",\"sta_password\":\"mypassword\"}");
     wifiWebUI->handleWebUIRequest("wifi_settings", "/api/wifi", "POST", ssidParams);
-    
-    auto passParams = makeParams("sta_password", "mypassword");
-    wifiWebUI->handleWebUIRequest("wifi_settings", "/api/wifi", "POST", passParams);
     
     // Disable AP - should apply pending STA credentials
     auto params = makeParams("ap_enabled", "false");
@@ -312,15 +309,10 @@ void test_mode_change_sequence_ap_to_sta(void) {
     TEST_ASSERT_TRUE(wifi->isAPEnabled());
     TEST_ASSERT_FALSE(wifi->isWifiEnabled());
     
-    // Step 1: Enter SSID
-    auto p1 = makeParams("ssid", "CrashTestNetwork");
+    // Steps 1 and 2: Enter SSID and password, saved together (#465)
+    auto p1 = makeParams("save", "{\"ssid\":\"CrashTestNetwork\",\"sta_password\":\"crashtest123\"}");
     String r1 = wifiWebUI->handleWebUIRequest("wifi_settings", "/api/wifi", "POST", p1);
-    TEST_ASSERT_TRUE(r1.indexOf("success") > 0);
-    
-    // Step 2: Enter password
-    auto p2 = makeParams("sta_password", "crashtest123");
-    String r2 = wifiWebUI->handleWebUIRequest("wifi_settings", "/api/wifi", "POST", p2);
-    TEST_ASSERT_TRUE(r2.indexOf("success") > 0);
+    TEST_ASSERT_TRUE_MESSAGE(r1.indexOf("\"success\":true") >= 0, r1.c_str());
     
     // Step 3: Disable AP (this is where ESP8266 crashes)
     auto p3 = makeParams("ap_enabled", "false");

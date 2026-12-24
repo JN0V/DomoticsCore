@@ -15,12 +15,16 @@ namespace WebUI {
 class WifiWebUI : public CachingWebUIProvider {
     WifiComponent* wifi; // non-owning
     std::function<void(const Components::WifiConfig&)> onConfigChanged; // unified callback for config persistence
-    // A password saved in the save under way: a name that follows it in the
-    // same save keeps it (the component's settle wait marks the save).
-    bool passwordInSave = false;
     // Pending AP SSID typed while AP is disabled (applied on next enable)
     String pendingApSsid;
-    
+    // A network name or password sent alone was refused: the client is a page
+    // opened before #465 (or a script like it), which sends a save one field
+    // a request, the name and password first, the ticks last. The fields it
+    // sends next belong to that refused save and are refused with it, so its
+    // ticks never close the AP or turn the station on without the network
+    // they went with. A whole save ("save" request) ends it; so does a restart.
+    bool splitSaveRefused = false;
+
     // ============================================================================
     // State tracking using LazyState helper for timing-independent initialization
     // ============================================================================
@@ -122,6 +126,9 @@ protected:
 #endif
             .withAPI("/api/wifi")
             .withRealTime(5000)
+            // One Save is one request: the name, the password and the ticks
+            // are taken together, never one by one (#465).
+            .withSaveTogether()
         );
 
         // The scan has its own always-interactive card: in a normal settings
@@ -147,158 +154,216 @@ public:
             contextId != "wifi_scan") {
             return "{\"success\":false,\"error\":\"Unknown context\"}";
         }
-        {
-            auto f = params.find("field");
-            auto v = params.find("value");
-            if (f == params.end() || v == params.end()) return "{\"success\":false,\"error\":\"Invalid request\"}";
-            String field = f->second; String value = v->second;
-            // The scan card declares one field and answers for that one only.
-            if (contextId == "wifi_scan" && field != "scan_networks") {
-                return "{\"success\":false,\"error\":\"Unknown field\"}";
-            }
-            if (field == "ssid") {
-                // Set at once, then tried and stored once the save settles
-                // (WifiComponent::applySTASettingsSoon()), tick or no tick.
-                if (value.isEmpty()) {
-                    DLOG_W(LOG_WIFI_WEBUI, "Empty SSID refused: the network is kept");
-                    staSettingsState.reset();
-                    return "{\"success\":false,\"error\":\"SSID required\",\"refresh\":true}";
-                }
-                DLOG_D(LOG_WIFI_WEBUI, "Updated SSID to: '%s'", value.c_str());
-                if (!wifi->isSTASettingsApplyPending()) passwordInSave = false;
-                // A new name is an open network unless a password came in
-                // this save: the old network's password does not follow it.
-                wifi->setSTASSID(value, passwordInSave);
-                wifi->applySTASettingsSoon();
-                staSettingsState.reset();
-                return "{\"success\":true}";
-            } else if (field == "sta_password") {
-                DLOG_D(LOG_WIFI_WEBUI, "Updated password (length: %d)", value.length());
-                wifi->setSTAPassword(value);
-                passwordInSave = true;
-                wifi->applySTASettingsSoon();
-                return "{\"success\":true}";
-            } else if (field == "wifi_enabled") {
-                bool enable = (value == "true" || value == "1" || value == "on");
-                
-                if (enable) {
-                    // Validate: cannot enable STA without SSID
-                    if (wifi->getConfiguredSSID().isEmpty()) {
-                        DLOG_W(LOG_WIFI_WEBUI, "Cannot enable WiFi: no SSID configured");
-                        staSettingsState.reset();
-                        return "{\"success\":false,\"error\":\"SSID required\",\"refresh\":true}";
-                    }
-                    
-                    // Lightweight path: flip the flags only. A name or password
-                    // saved before it is already set on the component.
-                    DLOG_I(LOG_WIFI_WEBUI, "Enabling WiFi with SSID='%s' (heap: %u)", wifi->getConfiguredSSID().c_str(), (unsigned)HAL::Platform::getFreeHeap());
-                    wifi->setSTAEnabled(true);
-                    wifi->scheduleUpdateWifiMode();
-                    wifi->scheduleConfigSave();
-                } else {
-                    // Disabling: lightweight — just flip the flag, the saved
-                    // network name and password are kept for the next switch-on
-                    DLOG_I(LOG_WIFI_WEBUI, "Disabling WiFi");
-                    wifi->setSTAEnabled(false);
-                    wifi->scheduleUpdateWifiMode();
-                    wifi->scheduleConfigSave();
-                }
-                
-                // Force next delta update for header badges and cards
-                wifiStatusState.reset();
-                apStatusState.reset();
-                staComponentState.reset();
-                staSettingsState.reset();
-                
-                return "{\"success\":true}";
-            } else if (field == "scan_networks") {
-                if (!wifi->startScanAsync()) {
-                    return wifi->getLastScanSummary() == "Scan failed"
-                        ? "{\"success\":false,\"error\":\"Scan did not start\"}"
-                        : "{\"success\":false,\"error\":\"Scan already running\"}";
-                }
-                return "{\"success\":true}";
-            } else if (field == "ap_enabled") {
-                // AP fields now in unified wifi_settings context
-                bool en = (value == "true" || value == "1" || value == "on");
-                
-                // Use Get → Override → Set pattern
-                Components::WifiConfig cfg = wifi->getConfig();
-                
-                if (en) {
-                    // Use pending AP SSID if set; otherwise current configured AP SSID; else default
-                    String apName = pendingApSsid.length() ? pendingApSsid : (cfg.apSSID.length() ? cfg.apSSID : String("DomoticsCore-AP"));
-                    cfg.enableAP = true;
-                    cfg.apSSID = apName;
-                    // Clear pending once applied
-                    pendingApSsid = "";
-                } else {
-                    cfg.enableAP = false;
-                    // When disabling AP, the station takes over its network
-                    // (a name or password saved before it is already set)
-                    if (cfg.ssid.length()) {
-                        cfg.autoConnect = true;
-                        DLOG_I(LOG_WIFI_WEBUI, "Applying STA credentials: SSID='%s'", cfg.ssid.c_str());
-                    }
-                }
-                
-                // Apply config — deferred to next loop()
-                wifi->setConfig(cfg);
-                wifi->scheduleUpdateWifiMode();
-                
-                // Defer config save to loop()
-                wifi->scheduleConfigSave();
-                
-                // Force next delta update for header badges and cards
-                wifiStatusState.reset();
-                apStatusState.reset();
-                staComponentState.reset();
-                apSettingsState.reset();
-                
-                return "{\"success\":true}";
-#if !DOMOTICS_PLATFORM_ESP8266
-            } else if (field == "rescue_delay") {
-                // Minutes, up to a day; 0 turns the rescue AP off. Its name and
-                // password are the AP's own.
-                uint32_t minutes = 0;
-                if (!webUIParseUnsigned(value, minutes) || minutes > MAX_RESCUE_DELAY_MIN) {
-                    DLOG_W(LOG_WIFI_WEBUI, "Invalid rescue AP delay '%s'", value.c_str());
-                    return "{\"success\":false,\"error\":\"Invalid delay\"}";
-                }
-                // Never an open network: without an AP password of 8
-                // characters the rescue AP cannot open, so say so here.
-                if (minutes > 0 && wifi->getConfig().apPassword.length() < 8) {
-                    DLOG_W(LOG_WIFI_WEBUI, "Rescue AP delay refused: no AP password of 8 characters or more");
-                    return "{\"success\":false,\"error\":\"The rescue AP cannot open: it needs an AP password of 8 characters or more\"}";
-                }
-                wifi->setRescueAPDelay(minutes * 60000UL);
-                wifi->scheduleConfigSave();
-                return "{\"success\":true}";
-#endif
-            } else if (field == "ap_ssid") {
-                // Update AP SSID immediately if AP enabled
-                String newAp = value;
-                if (newAp.isEmpty()) newAp = "DomoticsCore-AP";
-                
-                if (wifi->isAPEnabled()) {
-                    // Use Get → Override → Set pattern
-                    Components::WifiConfig cfg = wifi->getConfig();
-                    cfg.apSSID = newAp;
-                    wifi->setConfig(cfg);
-                    wifi->scheduleUpdateWifiMode();
-                    
-                    // Defer config save to loop()
-                    wifi->scheduleConfigSave();
-                } else {
-                    // Store for when AP gets enabled later
-                    pendingApSsid = newAp;
-                }
-                return "{\"success\":true}";
-            }
+        auto f = params.find("field");
+        auto v = params.find("value");
+        if (f == params.end() || v == params.end()) return "{\"success\":false,\"error\":\"Invalid request\"}";
+        const String& field = f->second;
+        const String& value = v->second;
+        // The scan card declares one field and answers for that one only.
+        if (contextId == "wifi_scan") {
+            if (field != "scan_networks") return "{\"success\":false,\"error\":\"Unknown field\"}";
+            return startScan();
         }
-        return "{\"success\":false,\"error\":\"Unknown field\"}";
+        if (field == "scan_networks") return startScan();
+
+        CardSave save;
+        if (field == "save") {
+            splitSaveRefused = false;
+            // One Save of the card (withSaveTogether()): a JSON object of the
+            // fields it changed, taken together or refused together.
+            JsonDocument doc;
+            if (deserializeJson(doc, value) || !doc.is<JsonObject>()) {
+                return "{\"success\":false,\"error\":\"Invalid request\"}";
+            }
+            for (JsonPair kv : doc.as<JsonObject>()) {
+                if (!save.take(String(kv.key().c_str()), jsonText(kv.value()))) {
+                    return "{\"success\":false,\"error\":\"Unknown field\"}";
+                }
+            }
+        } else if (field == "ssid" || field == "sta_password" || splitSaveRefused) {
+            // The network's name or password alone is half a save: a page
+            // opened before #465, or a script, sends the other half as
+            // another request. Refused, so nothing of it is tried nor stored;
+            // a network is saved whole, in one "save" request. The fields
+            // such a client sends after it are the rest of that save: its
+            // ticks, refused too (splitSaveRefused).
+            if (!save.take(field, value)) return "{\"success\":false,\"error\":\"Unknown field\"}";
+            splitSaveRefused = true;
+            DLOG_W(LOG_WIFI_WEBUI, "'%s' sent alone refused: the network is saved in one save", field.c_str());
+            staSettingsState.reset();
+            return String("{\"success\":false,\"error\":\"The network name and password are saved together: reload the page\",\"field\":\"") +
+                   field + "\"}";
+        } else if (!save.take(field, value)) {
+            // Another field alone, as a client of the API sends it: a save of that field.
+            return "{\"success\":false,\"error\":\"Unknown field\"}";
+        }
+        return applySave(save);
     }
 
+private:
+    // What one save of the settings card holds: each field it changed.
+    struct CardSave {
+        bool hasSsid = false, hasPassword = false, hasEnabled = false;
+        bool hasApEnabled = false, hasApSsid = false, hasRescue = false;
+        bool enabled = false, apEnabled = false;
+        String ssid, password, apSsid, rescue;
+
+        static bool isOn(const String& v) { return v == "true" || v == "1" || v == "on"; }
+
+        // False for a field the card does not hold.
+        bool take(const String& name, const String& value) {
+            if (name == "ssid") { hasSsid = true; ssid = value; }
+            else if (name == "sta_password") { hasPassword = true; password = value; }
+            else if (name == "wifi_enabled") { hasEnabled = true; enabled = isOn(value); }
+            else if (name == "ap_enabled") { hasApEnabled = true; apEnabled = isOn(value); }
+            else if (name == "ap_ssid") { hasApSsid = true; apSsid = value; }
+#if !DOMOTICS_PLATFORM_ESP8266
+            else if (name == "rescue_delay") { hasRescue = true; rescue = value; }
+#endif
+            else return false;
+            return true;
+        }
+    };
+
+    // A value of a save as the field's own request carries it: a string as
+    // it is; a tick or a number as its JSON text ("true", "10").
+    static String jsonText(JsonVariantConst v) {
+        if (v.is<const char*>()) return String(v.as<const char*>());
+        char buf[24];
+        serializeJson(v, buf, sizeof(buf));
+        return String(buf);
+    }
+
+    String startScan() {
+        if (!wifi->startScanAsync()) {
+            return wifi->getLastScanSummary() == "Scan failed"
+                ? "{\"success\":false,\"error\":\"Scan did not start\"}"
+                : "{\"success\":false,\"error\":\"Scan already running\"}";
+        }
+        return "{\"success\":true}";
+    }
+
+    // A save of the card: every field checked first, so a refusal takes
+    // nothing of it; then each taken, the station's network in one step.
+    String applySave(const CardSave& save) {
+        // An empty name: refused, the network and its password kept.
+        if (save.hasSsid && save.ssid.isEmpty()) {
+            DLOG_W(LOG_WIFI_WEBUI, "Empty SSID refused: the network is kept");
+            staSettingsState.reset();
+            return "{\"success\":false,\"error\":\"SSID required\",\"field\":\"ssid\",\"refresh\":true}";
+        }
+        const String& newSsid = save.hasSsid ? save.ssid : wifi->getConfiguredSSID();
+        // Validate: cannot enable STA without SSID
+        if (save.hasEnabled && save.enabled && newSsid.isEmpty()) {
+            DLOG_W(LOG_WIFI_WEBUI, "Cannot enable WiFi: no SSID configured");
+            staSettingsState.reset();
+            return "{\"success\":false,\"error\":\"SSID required\",\"field\":\"wifi_enabled\",\"refresh\":true}";
+        }
+#if !DOMOTICS_PLATFORM_ESP8266
+        // Minutes, up to a day; 0 turns the rescue AP off. Its name and
+        // password are the AP's own.
+        uint32_t minutes = 0;
+        if (save.hasRescue) {
+            if (!webUIParseUnsigned(save.rescue, minutes) || minutes > MAX_RESCUE_DELAY_MIN) {
+                DLOG_W(LOG_WIFI_WEBUI, "Invalid rescue AP delay '%s'", save.rescue.c_str());
+                return "{\"success\":false,\"error\":\"Invalid delay\",\"field\":\"rescue_delay\"}";
+            }
+            // Never an open network: without an AP password of 8
+            // characters the rescue AP cannot open, so say so here.
+            if (minutes > 0 && wifi->getConfig().apPassword.length() < 8) {
+                DLOG_W(LOG_WIFI_WEBUI, "Rescue AP delay refused: no AP password of 8 characters or more");
+                return "{\"success\":false,\"error\":\"The rescue AP cannot open: it needs an AP password of 8 characters or more\",\"field\":\"rescue_delay\"}";
+            }
+        }
+#endif
+
+        // The station's network: name and password set together, stored and
+        // tried by the component's next loop() (WifiComponent::saveSTASettings()),
+        // tick or no tick. No password typed: the same name keeps its own, a
+        // new name is an open network.
+        if (save.hasSsid || save.hasPassword) {
+            if (save.hasPassword) {
+                DLOG_D(LOG_WIFI_WEBUI, "Updated password (length: %d)", save.password.length());
+            }
+            DLOG_D(LOG_WIFI_WEBUI, "Updated SSID to: '%s'", newSsid.c_str());
+            const String ssidCopy = newSsid;   // newSsid may be the component's own
+            wifi->saveSTASettings(ssidCopy, save.hasPassword ? &save.password : nullptr);
+            staSettingsState.reset();
+        }
+#if !DOMOTICS_PLATFORM_ESP8266
+        if (save.hasRescue) {
+            wifi->setRescueAPDelay(minutes * 60000UL);
+            wifi->scheduleConfigSave();
+        }
+#endif
+        if (save.hasApSsid) {
+            // Update AP SSID immediately if AP enabled
+            String newAp = save.apSsid;
+            if (newAp.isEmpty()) newAp = "DomoticsCore-AP";
+            if (wifi->isAPEnabled()) {
+                // Use Get → Override → Set pattern
+                Components::WifiConfig cfg = wifi->getConfig();
+                cfg.apSSID = newAp;
+                wifi->setConfig(cfg);
+                wifi->scheduleUpdateWifiMode();
+                // Defer config save to loop()
+                wifi->scheduleConfigSave();
+            } else {
+                // Store for when AP gets enabled later
+                pendingApSsid = newAp;
+            }
+        }
+        if (save.hasEnabled) {
+            // Lightweight path: flip the flags only. The network of this save
+            // is already set on the component.
+            if (save.enabled) {
+                DLOG_I(LOG_WIFI_WEBUI, "Enabling WiFi with SSID='%s' (heap: %u)", wifi->getConfiguredSSID().c_str(), (unsigned)HAL::Platform::getFreeHeap());
+            } else {
+                // The saved network name and password are kept for the next switch-on
+                DLOG_I(LOG_WIFI_WEBUI, "Disabling WiFi");
+            }
+            wifi->setSTAEnabled(save.enabled);
+            wifi->scheduleUpdateWifiMode();
+            wifi->scheduleConfigSave();
+            wifiStatusState.reset();
+            apStatusState.reset();
+            staComponentState.reset();
+            staSettingsState.reset();
+        }
+        if (save.hasApEnabled) {
+            // Use Get → Override → Set pattern
+            Components::WifiConfig cfg = wifi->getConfig();
+            if (save.apEnabled) {
+                // Use pending AP SSID if set; otherwise current configured AP SSID; else default
+                String apName = pendingApSsid.length() ? pendingApSsid : (cfg.apSSID.length() ? cfg.apSSID : String("DomoticsCore-AP"));
+                cfg.enableAP = true;
+                cfg.apSSID = apName;
+                // Clear pending once applied
+                pendingApSsid = "";
+            } else {
+                cfg.enableAP = false;
+                // When disabling AP, the station takes over its network
+                // (the network of this save is already set)
+                if (cfg.ssid.length()) {
+                    cfg.autoConnect = true;
+                    DLOG_I(LOG_WIFI_WEBUI, "Applying STA credentials: SSID='%s'", cfg.ssid.c_str());
+                }
+            }
+            // Apply config — deferred to next loop()
+            wifi->setConfig(cfg);
+            wifi->scheduleUpdateWifiMode();
+            // Defer config save to loop()
+            wifi->scheduleConfigSave();
+            // Force next delta update for header badges and cards
+            wifiStatusState.reset();
+            apStatusState.reset();
+            staComponentState.reset();
+            apSettingsState.reset();
+        }
+        return "{\"success\":true}";
+    }
+
+public:
     String getWebUIData(const String& contextId) override {
         if (!wifi) return "{}";
         if (contextId == "wifi_component") {

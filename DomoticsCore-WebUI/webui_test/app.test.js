@@ -277,3 +277,81 @@ test('changing any field of a card takes the card\'s own message away', () => {
     assert.strictEqual(card.querySelector('.card-error'), null);
     assert.strictEqual(messageUnder(env, 'mqtt_settings_port'), 'Port must be 1-65535');
 });
+
+// The WiFi card (#465): one Save is one request, its fields together, so the
+// device never takes a name without the password, or a save in pieces.
+function wifiCard(env, saveTogether) {
+    const T = env.app.WebUIFieldType;
+    const ctx = settingsContext(env.app, 'wifi_settings', [
+        { name: 'wifi_enabled', label: 'Connect to Network', type: T.Boolean, value: 'true' },
+        { name: 'ssid', label: 'Network SSID', type: T.Text, value: 'Home' },
+        { name: 'sta_password', label: 'Password', type: T.Password, value: '' },
+        { name: 'ap_enabled', label: 'Enable Access Point', type: T.Boolean, value: 'false' },
+    ]);
+    if (saveTogether) ctx.saveTogether = true;
+    env.app.uiSchema = [ctx];
+    env.app.startPolling = () => {};
+    env.app.stopPolling = () => {};
+    return mountSettings(env, ctx);
+}
+
+async function editAndSave(env, card) {
+    card.querySelector('.btn-edit').click();
+    personTypes(env.document.getElementById('wifi_settings_ssid'), 'Cafe');
+    personTypes(env.document.getElementById('wifi_settings_sta_password'), 'cafe-pass');
+    const ap = env.document.getElementById('wifi_settings_ap_enabled');
+    ap.checked = true;
+    personEvent(ap, 'change');
+    card.querySelector('.btn-save').click();
+    while (card.dataset.editing === 'true') await new Promise(r => setTimeout(r, 50));
+}
+
+function actions(env) {
+    return env.calls.filter(c => c.url.startsWith('/api/ui/action'))
+        .map(c => new URL(c.url, 'http://device.local/').searchParams);
+}
+
+test('a card that saves together sends its whole save in one request', async () => {
+    const env = boot({ routes: {
+        '/api/ui/token': { body: { token: 'token-1' } },
+        '/api/ui/action': { body: { success: true } },
+    } });
+    const card = wifiCard(env, true);
+
+    await editAndSave(env, card);
+
+    const sent = actions(env);
+    assert.strictEqual(sent.length, 1, 'the save went in more than one request');
+    assert.strictEqual(sent[0].get('contextId'), 'wifi_settings');
+    assert.strictEqual(sent[0].get('field'), 'save');
+    assert.deepStrictEqual(JSON.parse(sent[0].get('value')),
+        { ssid: 'Cafe', sta_password: 'cafe-pass', ap_enabled: true });
+    assert.strictEqual(env.document.getElementById('wifi_settings_ap_enabled').checked, true);
+});
+
+test('a save refused whole shows the reason under its field and draws its ticks back', async () => {
+    const env = boot({ routes: {
+        '/api/ui/token': { body: { token: 'token-1' } },
+        '/api/ui/action': { body: { success: false, error: 'SSID required', field: 'ssid' } },
+    } });
+    const card = wifiCard(env, true);
+
+    await editAndSave(env, card);
+
+    assert.strictEqual(actions(env).length, 1);
+    assert.strictEqual(messageUnder(env, 'wifi_settings_ssid'), 'SSID required');
+    assert.strictEqual(env.document.getElementById('wifi_settings_ap_enabled').checked, false,
+        'a tick of a refused save is still drawn as taken');
+});
+
+test('a card without saveTogether still sends one request a field', async () => {
+    const env = boot({ routes: {
+        '/api/ui/token': { body: { token: 'token-1' } },
+        '/api/ui/action': { body: { success: true } },
+    } });
+    const card = wifiCard(env, false);
+
+    await editAndSave(env, card);
+
+    assert.deepStrictEqual(actions(env).map(p => p.get('field')), ['ssid', 'sta_password', 'ap_enabled']);
+});

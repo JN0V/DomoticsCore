@@ -123,8 +123,9 @@ struct Device {
         for (unsigned i = 0; i < seconds * 10; ++i) step();
     }
 
-    /// A field of the WiFi card posted as the page does: the CSRF token, then the action.
-    bool post(const char* field, const char* value) {
+    /// A field of the WiFi card posted as the page does: the CSRF token, then
+    /// the action; the device's answer.
+    String postFor(const char* field, const char* value) {
         RecordedRoute* tokenRoute = AsyncWebServer::findRouteAnywhere("/api/ui/token");
         TEST_ASSERT_NOT_NULL_MESSAGE(tokenRoute, "the page's token route is missing");
         AsyncWebServerRequest tokenReq;
@@ -143,7 +144,20 @@ struct Device {
         req.addParam("field", field);
         req.addParam("value", value);
         action->handler(&req);
-        return succeeded(req.sentBody);
+        return req.sentBody;
+    }
+    bool post(const char* field, const char* value) { return succeeded(postFor(field, value)); }
+
+    /// One Save of the WiFi card as the page sends it (#465): one request,
+    /// the fields the person changed. `tick` < 0 leaves Connect untouched.
+    String saveFor(const char* ssid, const char* password, int tick = -1) {
+        JsonDocument doc;
+        if (ssid) doc["ssid"] = ssid;
+        if (password) doc["sta_password"] = password;
+        if (tick >= 0) doc["wifi_enabled"] = tick > 0;
+        String json;
+        serializeJson(doc, json);
+        return postFor("save", json.c_str());
     }
 
     /// What the WiFi card shows, from its declared API.
@@ -184,19 +198,31 @@ Device& boot(const SystemConfig& cfg) {
 }
 
 /// A network saved from the WiFi card with the name, the password and the
-/// tick, the network the device was on taken away. Once the device tried
+/// tick in one save, the network the device was on taken away. Once the device tried
 /// that name with that password, the stub answers connected when `joins`.
 void saveFromThePage(Device& d, const char* ssid, const char* password, bool joins) {
     HAL::WiFiImpl::setConnectedForTest(false);
     const size_t from = g_attempts.size();
-    TEST_ASSERT_TRUE_MESSAGE(d.post("ssid", ssid), "the page refused the network name");
-    TEST_ASSERT_TRUE_MESSAGE(d.post("sta_password", password), "the page refused the password");
-    TEST_ASSERT_TRUE_MESSAGE(d.post("wifi_enabled", "true"), "the page refused the tick");
+    TEST_ASSERT_TRUE_MESSAGE(succeeded(d.saveFor(ssid, password, 1)), "the page refused the save");
     for (int i = 0; i < 400 && !triedSince(from, ssid, password); ++i) d.step();
     TEST_ASSERT_TRUE_MESSAGE(triedSince(from, ssid, password),
                              "the fixture: the device never tried the network saved from the page");
     if (joins) HAL::WiFiImpl::setConnectedForTest(true);
     d.run(5);
+}
+
+/// What the storage holds now under `key`, read as the next boot reads it.
+String stored(const char* key) {
+    Core core;
+    StorageConfig sc;
+    sc.namespace_name = kNamespace;
+    auto s = std::make_unique<StorageComponent>(sc);
+    StorageComponent* storage = s.get();
+    core.addComponent(std::move(s));
+    core.begin();
+    String value = storage->getString(key, "<none>");
+    core.shutdown();
+    return value;
 }
 
 /// Storage as today's version leaves it after a save of the WiFi card:
@@ -563,6 +589,333 @@ void test_after_a_joined_network_the_other_wifi_settings_stay_the_firmware_s() {
     assertTriesOnly(d.afterBegin, "Cafe", "cafe-pass", "after the reboot");
 }
 
+// ---------------------------------------------------------------------------
+// One save, one request (#465): the name, the password and the ticks of a
+// save are taken together, stored at the next loop, never one by one.
+// ---------------------------------------------------------------------------
+
+/// A save of `ssid` / `password`, ticks untouched, the network the device
+/// was on taken away right after; the stub answers connected 2 s after the
+/// device first tried them.
+void saveAndJoinLater(Device& d, const char* ssid, const char* password) {
+    TEST_ASSERT_TRUE_MESSAGE(succeeded(d.saveFor(ssid, password)), "the page refused the save");
+    HAL::WiFiImpl::setConnectedForTest(false);
+    const size_t from = g_attempts.size();
+    for (int i = 0; i < 400 && !triedSince(from, ssid, password); ++i) d.step();
+    TEST_ASSERT_TRUE_MESSAGE(triedSince(from, ssid, password), "the device never tried the network saved");
+    d.run(2);
+    HAL::WiFiImpl::setConnectedForTest(true);
+    d.run(5);
+}
+
+// Kept after a restart.
+// Given a device connected to its firmware's Net,
+// When a person saves Cafe with the ticks untouched, Net goes away right
+//      after and the device joins Cafe (2 s after its attempt),
+// Then after a restart, the router of Cafe off, it looks for Cafe and the
+//      card shows Cafe.
+void test_a_network_saved_with_the_ticks_untouched_and_joined_is_kept_after_a_restart() {
+    HAL::WiFiImpl::setConnectedForTest(true);
+    Device& first = boot(firmware("Net", "net-pass"));
+    first.run(10);   // on Net for a while: its reconnect wait long over
+    saveAndJoinLater(first, "Cafe", "cafe-pass");
+    TEST_ASSERT_TRUE_MESSAGE(HAL::WiFiImpl::stubbedConnected, "the fixture: the device is not on Cafe");
+
+    HAL::WiFiImpl::setConnectedForTest(false);
+    Device& d = boot(firmware("Net", "net-pass"));
+    d.run(120);
+    assertTriesOnly(d.afterBegin, "Cafe", "cafe-pass", "after the restart");
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("Cafe", d.cardSays("ssid").c_str(), "after the restart");
+}
+
+// Slow link.
+// Given a page on a slow link,
+// When a person saves Cafe and its password,
+// Then the device never tries nor stores Cafe without that password.
+// The page sends the save in one request: however long the link takes, the
+// device gets the name and the password together. Every attempt and every
+// storage read along the way is Cafe with cafe-pass once Cafe appears.
+void test_a_save_never_tries_nor_stores_the_name_without_its_password() {
+    HAL::WiFiImpl::setConnectedForTest(true);
+    Device& d = boot(firmware("Net", "net-pass"));
+    d.run(3);
+    const size_t from = g_attempts.size();
+    TEST_ASSERT_TRUE_MESSAGE(succeeded(d.saveFor("Cafe", "cafe-pass")), "the page refused the save");
+    HAL::WiFiImpl::setConnectedForTest(false);
+    for (int i = 0; i < 300; ++i) {
+        d.step();
+        const String ssid = d.sys.getWiFi()->getConfiguredSSID();
+        TEST_ASSERT_FALSE_MESSAGE(ssid == "Cafe" && d.sys.getWiFi()->getConfig().password != "cafe-pass",
+                                  "the device holds Cafe without its password");
+    }
+    for (size_t i = from; i < g_attempts.size(); ++i) {
+        TEST_ASSERT_FALSE_MESSAGE(g_attempts[i].ssid == "Cafe" && g_attempts[i].password != "cafe-pass",
+                                  "the device tried Cafe without its password");
+    }
+    assertTriesOnly(from, "Cafe", "cafe-pass", "after the save");
+    g_devices.clear();
+    TEST_ASSERT_EQUAL_STRING("Cafe", stored("wifi_ssid").c_str());
+    TEST_ASSERT_EQUAL_STRING("cafe-pass", stored("wifi_pass").c_str());
+}
+
+// Two saves in a row.
+// Given a person who saves Cafe with cafe-pass,
+// When they save Library with library-pass 1.5 s later,
+// Then the device tries and stores Library with library-pass only.
+void test_two_saves_in_a_row_end_on_the_second_alone() {
+    HAL::WiFiImpl::setConnectedForTest(true);
+    Device& d = boot(firmware("Net", "net-pass"));
+    d.run(3);
+    TEST_ASSERT_TRUE_MESSAGE(succeeded(d.saveFor("Cafe", "cafe-pass")), "the page refused the first save");
+    HAL::WiFiImpl::setConnectedForTest(false);
+    for (int i = 0; i < 15; ++i) d.step();
+    const size_t second = g_attempts.size();
+    TEST_ASSERT_TRUE_MESSAGE(succeeded(d.saveFor("Library", "library-pass")), "the page refused the second save");
+    for (int i = 0; i < 600; ++i) {
+        d.step();
+        TEST_ASSERT_FALSE_MESSAGE(d.sys.getWiFi()->getConfiguredSSID() == "Library" &&
+                                      d.sys.getWiFi()->getConfig().password != "library-pass",
+                                  "the device holds Library with another password");
+    }
+    assertTriesOnly(second, "Library", "library-pass", "after the second save");
+    TEST_ASSERT_EQUAL_STRING("Library", d.cardSays("ssid").c_str());
+    g_devices.clear();
+    TEST_ASSERT_EQUAL_STRING("Library", stored("wifi_ssid").c_str());
+    TEST_ASSERT_EQUAL_STRING("library-pass", stored("wifi_pass").c_str());
+}
+
+// Empty name.
+// Given a device connected to Home,
+// When a person empties the name, types a password and saves,
+// Then the save is refused with a message in the card, and the device
+//      stays on Home with its stored password.
+void test_an_emptied_name_refuses_the_save_and_the_device_stays_on_its_network() {
+    HAL::WiFiImpl::setConnectedForTest(false);
+    Device& first = boot(firmware("", ""));
+    first.run(3);
+    saveFromThePage(first, "Home", "home-pass", true);
+    TEST_ASSERT_EQUAL_STRING("home-pass", stored("wifi_pass").c_str());
+
+    const auto& st = HAL::WiFiImpl::stubWifiState();
+    const unsigned disconnects = st.disconnectCalls + st.disconnectAndOffCalls;
+    const size_t from = g_attempts.size();
+    String r = first.saveFor("", "typed-pass");
+    first.run(30);
+
+    TEST_ASSERT_TRUE_MESSAGE(strstr(r.c_str(), "\"success\":false") != nullptr, r.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(strstr(r.c_str(), "SSID required") != nullptr, "the refusal gives the card no message");
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(disconnects, st.disconnectCalls + st.disconnectAndOffCalls, "the device left Home");
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(from, g_attempts.size(), "the device tried a network after the refused save");
+    TEST_ASSERT_TRUE(HAL::WiFiImpl::stubbedConnected);
+    TEST_ASSERT_EQUAL_STRING("Home", first.cardSays("ssid").c_str());
+    TEST_ASSERT_EQUAL_STRING("home-pass", first.sys.getWiFi()->getConfig().password.c_str());
+    g_devices.clear();
+    TEST_ASSERT_EQUAL_STRING("Home", stored("wifi_ssid").c_str());
+    TEST_ASSERT_EQUAL_STRING("home-pass", stored("wifi_pass").c_str());
+}
+
+// Restart just after.
+// Given a save of Cafe the page shows as accepted,
+// When the device restarts 1 s later,
+// Then Cafe and its password are what is stored.
+void test_a_save_accepted_is_stored_by_a_restart_one_second_later() {
+    HAL::WiFiImpl::setConnectedForTest(true);
+    Device& d = boot(firmware("Home", "home-pass"));
+    d.run(3);
+    TEST_ASSERT_TRUE_MESSAGE(succeeded(d.saveFor("Cafe", "cafe-pass")), "the page did not accept the save");
+    TEST_ASSERT_EQUAL_STRING("Cafe", d.cardSays("ssid").c_str());
+    d.run(1);
+    g_devices.clear();   // the restart
+    TEST_ASSERT_EQUAL_STRING("Cafe", stored("wifi_ssid").c_str());
+    TEST_ASSERT_EQUAL_STRING("cafe-pass", stored("wifi_pass").c_str());
+}
+
+// A tick in the same save.
+// Given a page reached through the network the device is about to leave,
+// When a person changes the network and a tick in one save,
+// Then both are taken.
+// Net answers until the save, then is gone, so no request can follow it.
+void test_a_tick_in_the_same_save_as_the_network_is_taken() {
+    HAL::WiFiImpl::setConnectedForTest(true);
+    Device& d = boot(firmware("Net", "net-pass", "ap-secret-1"));
+    d.run(3);
+    TEST_ASSERT_EQUAL_STRING("false", d.cardSays("ap_enabled").c_str());
+    const size_t from = g_attempts.size();
+    TEST_ASSERT_TRUE_MESSAGE(succeeded(d.postFor("save",
+                                 "{\"ssid\":\"Cafe\",\"sta_password\":\"cafe-pass\",\"ap_enabled\":true}")),
+                             "the page refused the save");
+    HAL::WiFiImpl::setConnectedForTest(false);
+    d.run(20);
+    TEST_ASSERT_TRUE_MESSAGE(triedSince(from, "Cafe", "cafe-pass"), "the network of the save was not taken");
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("true", d.cardSays("ap_enabled").c_str(), "the tick of the save was not taken");
+    TEST_ASSERT_TRUE(d.sys.getWiFi()->isAPEnabled());
+    g_devices.clear();
+    TEST_ASSERT_EQUAL_STRING("Cafe", stored("wifi_ssid").c_str());
+}
+
+// No password typed.
+// Given a stored network with a password,
+// When a person saves the card without typing a password,
+// Then the stored password stays if the name is the same, and a new name is
+//      taken as an open network, as today.
+void test_a_save_with_no_password_typed_keeps_it_for_the_same_name_only() {
+    HAL::WiFiImpl::setConnectedForTest(false);
+    Device& d = boot(firmware("", ""));
+    d.run(3);
+    saveFromThePage(d, "Home", "home-pass", true);
+
+    TEST_ASSERT_TRUE(succeeded(d.saveFor("Home", nullptr, 1)));
+    d.run(3);
+    TEST_ASSERT_EQUAL_STRING("home-pass", stored("wifi_pass").c_str());
+
+    const size_t from = g_attempts.size();
+    TEST_ASSERT_TRUE(succeeded(d.saveFor("Library", nullptr)));
+    HAL::WiFiImpl::setConnectedForTest(false);
+    d.run(3);
+    assertTriesOnly(from, "Library", "", "after a new name saved with no password");
+    TEST_ASSERT_EQUAL_STRING("Library", stored("wifi_ssid").c_str());
+    TEST_ASSERT_EQUAL_STRING("", stored("wifi_pass").c_str());
+}
+
+// Half a save, from a page opened before the update or a script.
+// Given a device on Home with home-pass,
+// When the name Cafe is sent alone, the loop runs 400 ms, then the password
+//      cafe-pass is sent alone, as the fields of a page opened before #465,
+// Then each is refused with a message for the card, the device stays on
+//      Home, half a save is neither tried nor stored, and after a restart
+//      it still looks for Home with home-pass.
+// And in the other order, cafe-pass sent alone is not stored as Home's.
+void test_a_name_or_password_sent_alone_is_refused_and_the_device_stays_on_its_network() {
+    HAL::WiFiImpl::setConnectedForTest(false);
+    Device& first = boot(firmware("", ""));
+    first.run(3);
+    saveFromThePage(first, "Home", "home-pass", true);
+
+    const auto& st = HAL::WiFiImpl::stubWifiState();
+    const unsigned disconnects = st.disconnectCalls + st.disconnectAndOffCalls;
+    const size_t from = g_attempts.size();
+    const String byName = first.postFor("ssid", "Cafe");
+    for (int i = 0; i < 4; ++i) {
+        first.step();
+        TEST_ASSERT_EQUAL_UINT_MESSAGE(disconnects, st.disconnectCalls + st.disconnectAndOffCalls,
+                                       "the device left Home at the name sent alone");
+    }
+    const String byPassword = first.postFor("sta_password", "cafe-pass");
+    first.run(30);
+
+    TEST_ASSERT_TRUE_MESSAGE(strstr(byName.c_str(), "\"success\":false") != nullptr, byName.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(strstr(byName.c_str(), "\"field\":\"ssid\"") != nullptr, byName.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(strstr(byName.c_str(), "saved together") != nullptr,
+                             "the refusal gives the card no message");
+    TEST_ASSERT_TRUE_MESSAGE(strstr(byPassword.c_str(), "\"success\":false") != nullptr, byPassword.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(strstr(byPassword.c_str(), "\"field\":\"sta_password\"") != nullptr,
+                             byPassword.c_str());
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(disconnects, st.disconnectCalls + st.disconnectAndOffCalls, "the device left Home");
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(from, g_attempts.size(), "the device tried a network after half a save");
+    TEST_ASSERT_TRUE(HAL::WiFiImpl::stubbedConnected);
+    TEST_ASSERT_EQUAL_STRING("Home", first.cardSays("ssid").c_str());
+    TEST_ASSERT_EQUAL_STRING("home-pass", first.sys.getWiFi()->getConfig().password.c_str());
+    TEST_ASSERT_EQUAL_STRING("Home", stored("wifi_ssid").c_str());
+    TEST_ASSERT_EQUAL_STRING("home-pass", stored("wifi_pass").c_str());
+
+    // The other order: the password alone first.
+    const String passwordFirst = first.postFor("sta_password", "cafe-pass");
+    first.run(30);
+    TEST_ASSERT_TRUE_MESSAGE(strstr(passwordFirst.c_str(), "\"success\":false") != nullptr, passwordFirst.c_str());
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(from, g_attempts.size(), "the device tried a network after a password sent alone");
+    TEST_ASSERT_EQUAL_STRING("home-pass", first.sys.getWiFi()->getConfig().password.c_str());
+    TEST_ASSERT_EQUAL_STRING("home-pass", stored("wifi_pass").c_str());
+
+    HAL::WiFiImpl::setConnectedForTest(false);
+    Device& d = boot(firmware("", ""));
+    d.run(60);
+    assertTriesOnly(d.startedAt, "Home", "home-pass", "after the restart");
+    TEST_ASSERT_EQUAL_STRING("Home", d.cardSays("ssid").c_str());
+}
+
+// ---------------------------------------------------------------------------
+// A page opened before the update (#465): it sends a save one field a
+// request, text first, ticks last, 400 ms apart. Its name and password are
+// refused; the ticks of that same save must not be taken without them.
+// ---------------------------------------------------------------------------
+
+/// The device can be reached: its access point up, or its station on a network.
+bool reachable(Device& d) {
+    const auto& s = HAL::WiFiImpl::stubWifiState();
+    const bool apUp = s.apActive && d.sys.getWiFi()->isAPEnabled() &&
+                      (s.mode == HAL::WiFiHAL::Mode::AccessPoint || s.mode == HAL::WiFiHAL::Mode::StationAndAP);
+    return apUp || (HAL::WiFiImpl::stubbedConnected && d.sys.getWiFi()->isSTAConnected());
+}
+
+/// Cafe with cafe-pass, Connect ticked and the AP unticked, sent as a page
+/// opened before the update sends them; the device's answers, in order.
+std::vector<String> saveFromAnOldPage(Device& d) {
+    const char* const fields[][2] = {{"ssid", "Cafe"}, {"sta_password", "cafe-pass"},
+                                     {"wifi_enabled", "true"}, {"ap_enabled", "false"}};
+    std::vector<String> answers;
+    for (const auto& f : fields) {
+        answers.push_back(d.postFor(f[0], f[1]));
+        for (int i = 0; i < 4; ++i) d.step();
+    }
+    return answers;
+}
+
+/// The old page's save left the device reachable now and after a restart;
+/// every part of it refused, with a message naming its field.
+void assertOldPageSaveRefusedAndReachable(Device& first, const SystemConfig& fw) {
+    const std::vector<String> answers = saveFromAnOldPage(first);
+    const char* const names[] = {"ssid", "sta_password", "wifi_enabled", "ap_enabled"};
+    for (size_t i = 0; i < answers.size(); ++i) {
+        TEST_ASSERT_TRUE_MESSAGE(strstr(answers[i].c_str(), "\"success\":false") != nullptr, answers[i].c_str());
+        TEST_ASSERT_TRUE_MESSAGE(strstr(answers[i].c_str(), "reload the page") != nullptr, answers[i].c_str());
+        const String named = String("\"field\":\"") + names[i] + "\"";
+        TEST_ASSERT_TRUE_MESSAGE(strstr(answers[i].c_str(), named.c_str()) != nullptr, answers[i].c_str());
+    }
+    first.run(60);
+    TEST_ASSERT_TRUE_MESSAGE(reachable(first), "after the old page's save the device cannot be reached");
+    TEST_ASSERT_TRUE_MESSAGE(first.sys.getWiFi()->isAPEnabled(), "the old page's save closed the access point");
+
+    Device& d = boot(fw);
+    d.run(60);
+    TEST_ASSERT_TRUE_MESSAGE(reachable(d), "after a restart the device cannot be reached");
+}
+
+// No network stored, the access point on.
+// Given a device with no network and its access point on,
+// When a page opened before the update saves Cafe with cafe-pass, Connect
+//      ticked and the access point unticked, one request each,
+// Then each request is refused, and after the last one, and after a
+//      restart, the device can still be reached through its access point.
+void test_an_old_page_s_save_leaves_a_device_with_no_network_reachable() {
+    HAL::WiFiImpl::setStartAPResultForTest(true);
+    HAL::WiFiImpl::setConnectedForTest(false);
+    Device& first = boot(firmware("", ""));
+    first.run(3);
+    TEST_ASSERT_TRUE_MESSAGE(reachable(first), "the fixture: the device's access point is not up");
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("", first.sys.getWiFi()->getConfiguredSSID().c_str(),
+                                     "the fixture: the device holds a network");
+    assertOldPageSaveRefusedAndReachable(first, firmware("", ""));
+}
+
+// An unreachable network Old stored, the station off, the access point on.
+// Given a device that holds Old with the station off and its access point on,
+// When a page opened before the update sends the same four requests,
+// Then each is refused, and after the last one, and after a restart, the
+//      device can still be reached through its access point.
+void test_an_old_page_s_save_leaves_a_device_with_a_network_off_reachable() {
+    HAL::WiFiImpl::setStartAPResultForTest(true);
+    HAL::WiFiImpl::setConnectedForTest(false);
+    Device& first = boot(firmware("", ""));
+    first.run(3);
+    TEST_ASSERT_TRUE_MESSAGE(succeeded(first.saveFor("Old", "old-pass", 0)), "the fixture: the save of Old was refused");
+    first.run(5);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("Old", first.sys.getWiFi()->getConfiguredSSID().c_str(), "the fixture");
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("false", first.cardSays("wifi_enabled").c_str(),
+                                     "the fixture: the station is on");
+    TEST_ASSERT_TRUE_MESSAGE(reachable(first), "the fixture: the device's access point is not up");
+    assertOldPageSaveRefusedAndReachable(first, firmware("", ""));
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_a_joined_network_wins_at_every_reboot_and_over_a_new_firmware_network);
@@ -575,5 +928,15 @@ int main(int, char**) {
     RUN_TEST(test_without_a_firmware_network_a_saved_wrong_password_is_tried);
     RUN_TEST(test_without_a_firmware_network_a_saved_network_never_joined_is_tried);
     RUN_TEST(test_after_a_joined_network_the_other_wifi_settings_stay_the_firmware_s);
+    RUN_TEST(test_a_network_saved_with_the_ticks_untouched_and_joined_is_kept_after_a_restart);
+    RUN_TEST(test_a_save_never_tries_nor_stores_the_name_without_its_password);
+    RUN_TEST(test_two_saves_in_a_row_end_on_the_second_alone);
+    RUN_TEST(test_an_emptied_name_refuses_the_save_and_the_device_stays_on_its_network);
+    RUN_TEST(test_a_save_accepted_is_stored_by_a_restart_one_second_later);
+    RUN_TEST(test_a_tick_in_the_same_save_as_the_network_is_taken);
+    RUN_TEST(test_a_save_with_no_password_typed_keeps_it_for_the_same_name_only);
+    RUN_TEST(test_a_name_or_password_sent_alone_is_refused_and_the_device_stays_on_its_network);
+    RUN_TEST(test_an_old_page_s_save_leaves_a_device_with_no_network_reachable);
+    RUN_TEST(test_an_old_page_s_save_leaves_a_device_with_a_network_off_reachable);
     return UNITY_END();
 }

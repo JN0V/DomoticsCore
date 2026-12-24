@@ -79,10 +79,15 @@ bool post(const char* field, const char* value) {
     return strstr(req.sentBody.c_str(), "\"success\":true") != nullptr;
 }
 
+// One Save of the WiFi card, as the page sends it: one request (#465).
 void save(const char* ssid, const char* password) {
-    TEST_ASSERT_TRUE(post("ssid", ssid));
-    TEST_ASSERT_TRUE(post("sta_password", password));
-    TEST_ASSERT_TRUE(post("wifi_enabled", "true"));
+    JsonDocument doc;
+    doc["ssid"] = ssid;
+    doc["sta_password"] = password;
+    doc["wifi_enabled"] = true;
+    String json;
+    serializeJson(doc, json);
+    TEST_ASSERT_TRUE(post("save", json.c_str()));
 }
 
 }  // namespace

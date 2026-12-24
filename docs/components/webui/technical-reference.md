@@ -208,6 +208,7 @@ Describes where and how a piece of component UI appears in the dashboard.
 | `realTime` | `bool` | Enable real-time updates. Default `false`. |
 | `updateInterval` | `int` | Update interval in ms. Default `5000`. |
 | `alwaysInteractive` | `bool` | If true, controls remain enabled even when Settings lock is active. |
+| `saveTogether` | `bool` | If true, the page sends one Save of the settings card as one request: field `save`, its value a JSON object of each changed field's name and value. In the schema only when true. |
 | `customHtml` / `customHtmlPtr` | `String` / `const char*` | Custom HTML snippet (hybrid). |
 | `customCss` / `customCssPtr` | `String` / `const char*` | Custom CSS snippet (hybrid). |
 | `customJs` / `customJsPtr` | `String` / `const char*` | Custom JS snippet (hybrid). |
@@ -220,6 +221,7 @@ WebUIContext& withAPI(const char* ep);
 WebUIContext& withAPI(const String& ep);
 WebUIContext& withRealTime(int interval = 5000);
 WebUIContext& withAlwaysInteractive(bool interactive = true);
+WebUIContext& withSaveTogether(bool together = true);
 WebUIContext& withPriority(int p);
 WebUIContext& withCustomHtml(const char* html);      // static/PROGMEM
 WebUIContext& withCustomCss(const char* css);         // static/PROGMEM

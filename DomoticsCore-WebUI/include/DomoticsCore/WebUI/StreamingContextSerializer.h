@@ -53,6 +53,7 @@ public:
         Priority, PriorityValue, PriorityComma,
         ApiEndpoint, ApiEndpointValue, ApiEndpointComma,
         AlwaysInteractive, AlwaysInteractiveValue,
+        SaveTogetherCheck,   // ,"saveTogether":true only when set
         // Optional large strings
         CustomHtmlCheck, CustomHtmlKey, CustomHtmlValue, CustomHtmlComma,
         CustomCssCheck, CustomCssKey, CustomCssValue, CustomCssComma,
@@ -287,7 +288,18 @@ public:
 
                 case State::AlwaysInteractiveValue:
                     n = writeLiteral(buffer + written, remaining, ctx->alwaysInteractive ? "true" : "false");
-                    if (isLiteralComplete()) state = State::CustomHtmlCheck;
+                    if (isLiteralComplete()) state = State::SaveTogetherCheck;
+                    break;
+
+                // Optional saveTogether: written only when set, so every other
+                // context's schema stays as it was
+                case State::SaveTogetherCheck:
+                    if (ctx->saveTogether) {
+                        n = writeLiteral(buffer + written, remaining, ",\"saveTogether\":true");
+                        if (isLiteralComplete()) state = State::CustomHtmlCheck;
+                    } else {
+                        state = State::CustomHtmlCheck;
+                    }
                     break;
 
                 // Optional customHtml (hybrid: Ptr or String)

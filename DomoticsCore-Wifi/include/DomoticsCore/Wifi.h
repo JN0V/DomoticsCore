@@ -122,15 +122,10 @@ private:
     String lastAttemptSsid_;                 // the name and password of that attempt
     String lastAttemptPassword_;
 
-    // A network name or password saved from a page (applySTASettingsSoon()):
-    // held at once, tried and saved once the save has settled, so that the
-    // fields of one save, sent one request each, end in one attempt.
-    Utils::NonBlockingDelay staSettingsTimer_;
-    uint32_t staSettingsAt_ = 0;             // when the last of those fields came (getMillis)
-public:
-    /// How long after the last name or password field a save is taken as done, in ms.
-    static constexpr uint32_t STA_SETTINGS_SETTLE_MS = 3000;
-private:
+    // A network saved from a page in one save (saveSTASettings()): set at
+    // once, stored and tried by the next loop(), after the save's mode update.
+    bool staSettingsDue_ = false;
+    uint32_t staSettingsAt_ = 0;             // when that save came (getMillis)
     
 public:
     /**
@@ -145,9 +140,7 @@ public:
           staFallbackTimer_(30000),
           rebootTimer_(1500),
           wifiEnabled(true), apEnabled(false),
-          rescueTimer_(0),
-          staSettingsTimer_(STA_SETTINGS_SETTLE_MS) {
-        staSettingsTimer_.disable();  // Only enabled while a page's save settles
+          rescueTimer_(0) {
         staFallbackTimer_.disable();  // Only enabled during STA fallback
         rebootTimer_.disable();       // Only enabled when reboot-to-STA is pending
         rescueTimer_.disable();       // Only enabled while an outage is counted
@@ -213,26 +206,12 @@ public:
         
         // Deferred mode update: runs after HTTP response is sent and TCP freed,
         // giving ~500-1000B more heap than during request handling.
+        bool modeUpdated = false;
         if (pendingModeUpdate_) {
             pendingModeUpdate_ = false;
+            modeUpdated = true;
             DLOG_I(LOG_WIFI, "Executing deferred WiFi mode update (heap: %u)", (unsigned)HAL::Platform::getFreeHeap());
             updateWifiMode();
-        }
-        
-        // A name or password saved from a page, settled: stored, and tried
-        // at once when the station is wanted.
-        if (staSettingsTimer_.isEnabled() && staSettingsTimer_.isReady()) {
-            staSettingsTimer_.disable();
-            applySTASettings();
-        }
-
-        // Deferred config save: NVS writes deferred from HTTP handler to avoid OOM.
-        // Runs after HTTP response sent → TCP buffers freed → more heap available.
-        if (pendingConfigSave_ && configSaveCallback_) {
-            pendingConfigSave_ = false;
-            WifiConfig cfg = getConfig();
-            configSaveCallback_(cfg);
-            DLOG_I(LOG_WIFI, "Deferred config save complete (heap: %u)", (unsigned)HAL::Platform::getFreeHeap());
         }
         
         // STA fallback timer: check if STA connected or timed out (§X: NonBlockingDelay)
@@ -286,6 +265,25 @@ public:
             }
         }
         
+        // A network saved from a page: stored, and tried at once when the
+        // station is wanted. In the loop after the mode update of the same
+        // save: a station that update reports connected (the STA fallback
+        // timer above) is read, at this loop's event dispatch, as the one
+        // before the attempt, never as the network saved.
+        if (staSettingsDue_ && !modeUpdated) {
+            staSettingsDue_ = false;
+            applySTASettings();
+        }
+
+        // Deferred config save: NVS writes deferred from HTTP handler to avoid OOM.
+        // Runs after HTTP response sent → TCP buffers freed → more heap available.
+        if (pendingConfigSave_ && configSaveCallback_) {
+            pendingConfigSave_ = false;
+            WifiConfig cfg = getConfig();
+            configSaveCallback_(cfg);
+            DLOG_I(LOG_WIFI, "Deferred config save complete (heap: %u)", (unsigned)HAL::Platform::getFreeHeap());
+        }
+
         // Before the AP-mode return below: a scan started while provisioning has
         // no configured SSID, and would otherwise never be harvested.
         pollScanCompletion();
@@ -790,39 +788,27 @@ public:
     }
 
     /**
-     * @brief Set the station's network name, as a page saves it, alone.
+     * @brief Set the station's network as one save from a page holds it.
      * @param newSsid The network name; never empty (the page refuses it).
-     * @param keepPassword Keep the password held: one typed in the same save.
-     * Otherwise a new name is an open network until a password is given: the
-     * old network's password does not follow it. The same name keeps it.
-     * Lightweight: nothing is tried nor saved; see applySTASettingsSoon().
+     * @param newPassword The password typed in the save, or nullptr when none
+     * was: then the same name keeps its password, and a new name is an open
+     * network (the old network's password does not follow it).
+     * Lightweight: set at once; the next loop() stores the configuration and,
+     * when the station is wanted, leaves the network it is on and tries this
+     * one; while the rescue AP is open, the AP stays open beside the attempt
+     * and closes when the network answers. A later save replaces it whole.
      */
-    void setSTASSID(const String& newSsid, bool keepPassword) {
-        if (!keepPassword && newSsid != ssid) password = "";
+    void saveSTASettings(const String& newSsid, const String* newPassword) {
+        if (newPassword) password = *newPassword;
+        else if (newSsid != ssid) password = "";
         ssid = newSsid;
-        DLOG_I(LOG_WIFI, "STA SSID set: '%s' (heap: %u)", ssid.c_str(), (unsigned)HAL::Platform::getFreeHeap());
-    }
-
-    /// Set the station's password alone, for the network set. Nothing is tried nor saved.
-    void setSTAPassword(const String& newPassword) {
-        password = newPassword;
-    }
-
-    /**
-     * @brief Try and save the station's settings once the save settles.
-     * Each call starts the STA_SETTINGS_SETTLE_MS wait again. Then loop()
-     * saves the configuration and, when the station is wanted, leaves the
-     * network it is on and tries the one set; while the rescue AP is open, the
-     * AP stays open beside the attempt and closes when the network answers.
-     */
-    void applySTASettingsSoon() {
+        staSettingsDue_ = true;
         staSettingsAt_ = HAL::Platform::getMillis();
-        staSettingsTimer_.reset();
-        staSettingsTimer_.enable();
+        DLOG_I(LOG_WIFI, "STA network saved: '%s' (heap: %u)", ssid.c_str(), (unsigned)HAL::Platform::getFreeHeap());
     }
 
-    /// True while a name or password saved from a page waits for its save to settle.
-    bool isSTASettingsApplyPending() const { return staSettingsTimer_.isEnabled(); }
+    /// True from a page's save of the station's network until loop() takes it.
+    bool isSTASettingsApplyPending() const { return staSettingsDue_; }
 
     // Lightweight STA switch — flips the enable flags only and keeps the
     // configured network name and password (nothing allocated).
@@ -999,17 +985,17 @@ public:
 
 private:
     // The station's settings saved from a page: stored, and tried now when the
-    // station is wanted (see applySTASettingsSoon()).
+    // station is wanted (see saveSTASettings()).
     void applySTASettings() {
-        if (ssid.isEmpty()) return;   // a password with no network yet: held, not stored
+        if (ssid.isEmpty()) return;
         pendingConfigSave_ = true;
         if (!wifiEnabled) {
             DLOG_I(LOG_WIFI, "WiFi settings stored; the station is off, not tried");
             return;
         }
         shouldConnect = true;
-        // An attempt started since the last field (the tick's mode update)
-        // already holds these settings: it is left to finish.
+        // An attempt started since the save (the rescue AP's, at the save's
+        // mode update) already holds these settings: it is left to finish.
         if ((isConnecting || HAL::WiFiHAL::isConnected()) &&
             (int32_t)(lastAttemptAt_ - staSettingsAt_) >= 0) {
             return;

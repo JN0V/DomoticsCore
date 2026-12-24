@@ -1,7 +1,7 @@
 // The access point switch in the web page and the saved WiFi password.
 //
 // A device configured for "Home" with the password "secret-pass" is driven
-// through WifiWebUI::handleWebUIRequest(), as the page posts each field.
+// through WifiWebUI::handleWebUIRequest(), as the page posts a save.
 // The deferred mode update and config save run in the component's loop(),
 // reached here through Core::loop(). What the device asks to join is read
 // from the WiFi stub's record of connect(): stubWifiState().connectCalls,
@@ -128,8 +128,8 @@ void test_access_point_on_then_off_keeps_the_password(void) {
 // Then the device asks to join "Cafe" with "new-pass".
 // Clauses:
 // - access point on: switchAccessPointOn();
-// - typed: ssid=Cafe and sta_password=new-pass posted;
-// - switched off: ap_enabled=false posted, loops run to the attempt;
+// - typed: ssid=Cafe and sta_password=new-pass in the save;
+// - switched off: ap_enabled=false in the same save, loops run to the attempt;
 // - asks to join: connect() count rose after the switch-off;
 // - "Cafe": lastConnectSSID; "new-pass": lastConnectPassword.
 // Cheapest wrong change: keep the saved password whenever the access
@@ -137,10 +137,9 @@ void test_access_point_on_then_off_keeps_the_password(void) {
 void test_network_typed_while_access_point_on_is_applied(void) {
     switchAccessPointOn();
     const auto& st = HAL::WiFiImpl::stubWifiState();
-    post("ssid", "Cafe");
-    post("sta_password", "new-pass");
     const unsigned int before = st.connectCalls;
-    post("ap_enabled", "false");
+    // One Save of the card, as the page sends it (#465)
+    post("save", "{\"ssid\":\"Cafe\",\"sta_password\":\"new-pass\",\"ap_enabled\":false}");
     runUntilConnect();
 
     TEST_ASSERT_TRUE_MESSAGE(st.connectCalls > before, "the device did not ask to join a network");
@@ -155,8 +154,8 @@ void test_network_typed_while_access_point_on_is_applied(void) {
 //   "secret-pass".
 // Clauses:
 // - access point on: switchAccessPointOn();
-// - typed: ssid=Cafe posted; no sta_password posted;
-// - switched off: ap_enabled=false posted, loops run to the attempt;
+// - typed: ssid=Cafe in the save; no sta_password in it;
+// - switched off: ap_enabled=false in the same save, loops run to the attempt;
 // - asks to join: connect() count rose after the switch-off;
 // - "Cafe": lastConnectSSID; empty password: lastConnectPassword is "".
 // Cheapest wrong change: always keep the saved password when nothing is
@@ -164,9 +163,8 @@ void test_network_typed_while_access_point_on_is_applied(void) {
 void test_new_open_network_is_joined_with_no_password(void) {
     switchAccessPointOn();
     const auto& st = HAL::WiFiImpl::stubWifiState();
-    post("ssid", "Cafe");
     const unsigned int before = st.connectCalls;
-    post("ap_enabled", "false");
+    post("save", "{\"ssid\":\"Cafe\",\"ap_enabled\":false}");
     runUntilConnect();
 
     TEST_ASSERT_TRUE_MESSAGE(st.connectCalls > before, "the device did not ask to join a network");

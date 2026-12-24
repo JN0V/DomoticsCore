@@ -106,7 +106,7 @@ Mock support is provided by `tests/mocks/MockWifiHAL.h` in the project root `tes
 - **Purpose**: Exposes WiFi settings via browser interface
 - **State tracking**: Uses `LazyState<T>` for efficient delta-based WebSocket updates
 - **Context IDs**: `wifi_status`, `wifi_component`, `wifi_settings`
-- **Additional state**: `passwordInSave`, `pendingApSsid`, `lastScanSummary`
+- **Additional state**: `pendingApSsid`, `lastScanSummary`
 - **Optional callback**: `setConfigSaveCallback()` for unified config persistence
 - **Accessors**: `getWebUIName()` returns `metadata.name`, `getWebUIVersion()` returns `metadata.version`
 
