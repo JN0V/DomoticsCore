@@ -157,6 +157,10 @@ private:
     bool pendingUrlForce = false;
     String pendingUrl;
     String pendingUrlSha256;
+    // A firmware was installed with automatic reboot off and waits a person's
+    // restart: a check from the update address (no manifest) installs nothing
+    // more until then (#436). Not kept across a restart.
+    bool installAwaitingReboot = false;
 
     // Pluggable providers (unset by default)
     ManifestFetcher manifestFetcher = nullptr;

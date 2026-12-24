@@ -201,7 +201,7 @@ The internal `ManifestInfo` struct captures `version`, `url`, `sha256`, `signatu
 
 ### 2. Direct URL Update
 
-When only `updateUrl` is configured (no manifest), `performCheck()` uses the URL directly without version comparison.
+When only `updateUrl` is configured (no manifest), `performCheck()` uses the URL directly without version comparison. With `autoReboot` off, once a firmware is installed (from that URL, a URL given to `triggerUpdateFromUrl()`, or an upload) and waits a manual reboot, later checks, periodic or from `triggerImmediateCheck()`, download and write nothing more: the status keeps `"Update applied. Reboot to finish."` until the restart, after which checks run as on any start. A failed download is tried again at the next check; `triggerImmediateCheck(true)` and `triggerUpdateFromUrl()` still install.
 
 ### 3. Manual Upload
 
