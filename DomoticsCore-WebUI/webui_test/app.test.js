@@ -95,22 +95,6 @@ test('a refusal with no body names the transport status', async () => {
     assert.strictEqual(row.querySelector('.field-error').textContent, 'Authentication required');
 });
 
-test('entering edit mode clears the last refusal', async () => {
-    const env = boot({ routes: {
-        '/api/ui/token': { body: { token: 'token-1' } },
-        '/api/ui/action': { body: { success: false } },
-    } });
-    const T = env.app.WebUIFieldType;
-    const card = mountSettings(env, settingsContext(env.app, 'mqtt_settings', [
-        { name: 'port', label: 'Port', type: T.Number, value: '1883' },
-    ]));
-    await env.app.sendUICommand('mqtt_settings', 'port', 'x');
-    assert.strictEqual(card.querySelector('.field-error').textContent, 'Refused');
-
-    card.querySelector('.btn-edit').click();
-    assert.strictEqual(card.querySelector('.field-error'), null);
-});
-
 // The shipped page boots itself on DOMContentLoaded; under test only the cases do.
 test('loading the page starts nothing on its own', async () => {
     const env = boot();
@@ -257,11 +241,76 @@ test('a corrected field refused again shows the new reason', async () => {
     assert.strictEqual(messageUnder(env, 'mqtt_settings_port'), 'Port must be 1-65535');
 
     card.querySelector('.btn-edit').click();
-    env.app.showActionError('mqtt_settings', 'port', 'Port must be 1-65535');  // as if it outlived Edit
+    assert.strictEqual(messageUnder(env, 'mqtt_settings_port'), 'Port must be 1-65535');
     personTypes(port, '1');
     assert.strictEqual(messageUnder(env, 'mqtt_settings_port'), null);
     await save();
     assert.strictEqual(messageUnder(env, 'mqtt_settings_port'), 'Port 1 is reserved');
+});
+
+// Issue #471: Edit is how the person gets to correct a refused save, so the
+// refusals stay through it. Everything here goes through the real Edit and Save.
+function refusingDevice() {
+    return { routes: {
+        '/api/ui/token': { body: { token: 'token-1' } },
+        '/api/ui/action': (url) => {
+            const field = new URL(url, 'http://device.local/').searchParams.get('field');
+            if (field === 'port') return { body: { success: false, error: 'Port must be 1-65535' } };
+            if (field === 'broker') return { body: { success: false, error: 'Broker is empty' } };
+            return { body: { success: true } };
+        },
+    } };
+}
+
+async function refusedSave(env) {
+    const card = refusalCard(env);
+    env.app.startPolling = () => {};
+    env.app.stopPolling = () => {};
+    card.querySelector('.btn-edit').click();
+    personTypes(env.document.getElementById('mqtt_settings_port'), '99999');
+    personTypes(env.document.getElementById('mqtt_settings_broker'), '');
+    card.querySelector('.btn-save').click();
+    while (card.dataset.editing === 'true') await new Promise(r => setTimeout(r, 50));
+    assert.strictEqual(messageUnder(env, 'mqtt_settings_port'), 'Port must be 1-65535');
+    assert.strictEqual(messageUnder(env, 'mqtt_settings_broker'), 'Broker is empty');
+    assert.ok(env.document.getElementById('mqtt_settings_port').disabled, 'fields are locked after Save');
+    return card;
+}
+
+test('pressing Edit after a refused save keeps both messages', async () => {
+    const env = boot(refusingDevice());
+    const card = await refusedSave(env);
+
+    card.querySelector('.btn-edit').click();
+
+    assert.strictEqual(card.dataset.editing, 'true');
+    assert.strictEqual(messageUnder(env, 'mqtt_settings_port'), 'Port must be 1-65535');
+    assert.strictEqual(messageUnder(env, 'mqtt_settings_broker'), 'Broker is empty');
+    assert.ok(env.document.getElementById('mqtt_settings_port').closest('.field-row').classList.contains('has-error'));
+});
+
+test('typing in the port after Edit takes only the port\'s message away', async () => {
+    const env = boot(refusingDevice());
+    const card = await refusedSave(env);
+    card.querySelector('.btn-edit').click();
+    const port = env.document.getElementById('mqtt_settings_port');
+
+    port.value = '1';
+    personEvent(port, 'input');
+
+    assert.strictEqual(messageUnder(env, 'mqtt_settings_port'), null);
+    assert.strictEqual(messageUnder(env, 'mqtt_settings_broker'), 'Broker is empty');
+});
+
+test('Cancel after a refused save leaves no message', async () => {
+    const env = boot(refusingDevice());
+    const card = await refusedSave(env);
+    card.querySelector('.btn-edit').click();
+
+    card.querySelector('.btn-cancel').click();
+
+    assert.strictEqual(card.dataset.editing, 'false');
+    assert.strictEqual(card.querySelector('.field-error'), null);
 });
 
 test('changing any field of a card takes the card\'s own message away', () => {
