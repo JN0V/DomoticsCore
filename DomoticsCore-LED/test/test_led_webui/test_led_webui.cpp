@@ -378,10 +378,16 @@ void test_two_contexts_are_published(void) {
     TEST_ASSERT_EQUAL_STRING("led_dashboard", f.ui.getWebUIContext(String("led_dashboard")).getContextIdCStr());
 }
 
-void test_building_contexts_applies_the_initial_off_state(void) {
+// Building the contexts (adding the page) reads the first LED, changing it
+// not: a LED lit from code stays lit, and the page shows it on (#432).
+void test_building_contexts_leaves_the_led_as_it_is(void) {
     Fixture f;
+    TEST_ASSERT_TRUE(f.led.setLED((size_t)0, LEDColor::White(), 200));
     f.ui.getContextCount();  // triggers buildContexts(), hence ensureInitialized()
-    TEST_ASSERT_TRUE(contains(f.led.getLEDStatus(0), "Disabled"));
+    String status = f.led.getLEDStatus(0);
+    TEST_ASSERT_TRUE_MESSAGE(contains(status, "Enabled"), status.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(contains(status, "Brightness: 200"), status.c_str());
+    TEST_ASSERT_TRUE(contains(f.ui.getWebUIData(String("led_status")), "\"state\":\"ON\""));
 }
 
 int main(int argc, char** argv) {
@@ -420,7 +426,7 @@ int main(int argc, char** argv) {
     RUN_TEST(test_unknown_context_returns_an_empty_object);
 
     RUN_TEST(test_two_contexts_are_published);
-    RUN_TEST(test_building_contexts_applies_the_initial_off_state);
+    RUN_TEST(test_building_contexts_leaves_the_led_as_it_is);
 
     // Last: on the unfixed provider this one segfaults rather than failing
     // red, and would take every test after it down with it.
