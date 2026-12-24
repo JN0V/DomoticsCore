@@ -1061,6 +1061,19 @@ class DomoticsApp {
             const el = card.querySelector(`#${fieldId}`);
             if (!el) return;
 
+            // A refusal goes when the person starts correcting it: at the first
+            // character typed or the first value picked. Only the person's own
+            // edit counts — the update tick and Cancel dispatch untrusted events.
+            if (field.type !== this.WebUIFieldType.Button) {
+                const clearOnEdit = (e) => {
+                    if (!e.isTrusted) return;
+                    this.clearActionErrors(context.contextId, field.name);
+                    this.clearCardError(context.contextId);
+                };
+                el.addEventListener('input', clearOnEdit);
+                el.addEventListener('change', clearOnEdit);
+            }
+
             const eventType = (field.type === this.WebUIFieldType.Slider) ? 'input' : (field.type === this.WebUIFieldType.Button ? 'click' : 'change');
 
             el.addEventListener(eventType, async (e) => {
@@ -1308,7 +1321,8 @@ class DomoticsApp {
 
     // A refusal is drawn where the value was typed: under its field, or on the
     // card when no field is in cause. Never cleared by a redraw — the card
-    // redraws every tick, which would wipe the message within a second.
+    // redraws every tick, which would wipe the message within a second — but
+    // by the person's own edit of the field (attachFieldListeners).
     showActionError(contextId, fieldName, message) {
         const el = fieldName ? document.getElementById(`${contextId}_${fieldName}`) : null;
         const row = el ? el.closest('.field-row') : null;
@@ -1338,8 +1352,16 @@ class DomoticsApp {
         banner.textContent = message;
     }
 
-    // Cleared when the next attempt starts, on entering edit mode and on
-    // cancel. With a field name, only that field's message goes.
+    // The card's own message, the one under no field.
+    clearCardError(contextId) {
+        const card = document.querySelector(`.card[data-context-id='${contextId}']`);
+        const banner = card ? card.querySelector('.card-error') : null;
+        if (banner) banner.remove();
+    }
+
+    // Cleared when the next attempt starts, on entering edit mode, on cancel
+    // and when the person edits the field. With a field name, only that
+    // field's message goes.
     clearActionErrors(contextId, fieldName) {
         const card = document.querySelector(`.card[data-context-id='${contextId}']`);
         if (!card) return;
