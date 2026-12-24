@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { makeApp, settingsContext, closeAll } = require('./harness');
+const { makeApp, settingsContext, closeAll, personEvent, personTypes } = require('./harness');
 
 const live = [];
 function boot(options) {
@@ -154,4 +154,126 @@ test('a QuickControls context is drawn as a card in the quick-controls area', ()
     assert.strictEqual(area.children.length, 1);
     assert.ok(area.textContent.includes('Quick'), 'the card of qc_id is not in the area');
     assert.ok(!area.textContent.includes('Other'), 'a Dashboard card leaked into the area');
+});
+
+// Issue #142: a refusal message goes when the person starts correcting it,
+// and only then.
+function refusalCard(env, routes) {
+    const T = env.app.WebUIFieldType;
+    const ctx = settingsContext(env.app, 'mqtt_settings', [
+        { name: 'port', label: 'Port', type: T.Number, value: '1883' },
+        { name: 'broker', label: 'Broker', type: T.Text, value: 'broker.local' },
+        { name: 'qos', label: 'QoS', type: T.Select, value: '0', options: ['0', '1', '2'] },
+        { name: 'enabled', label: 'Enabled', type: T.Boolean, value: 'true' },
+    ]);
+    env.app.uiSchema = [ctx];
+    const card = mountSettings(env, ctx);
+    return card;
+}
+function messageUnder(env, id) {
+    const msg = env.document.getElementById(id).closest('.field-row').querySelector('.field-error');
+    return msg ? msg.textContent : null;
+}
+
+test('typing in a refused field takes its message away at the first character', () => {
+    const env = boot();
+    const card = refusalCard(env);
+    card.querySelector('.btn-edit').click();
+    env.app.showActionError('mqtt_settings', 'port', 'Port must be 1-65535');
+    const port = env.document.getElementById('mqtt_settings_port');
+
+    port.value = '1';
+    personEvent(port, 'input');
+
+    assert.strictEqual(messageUnder(env, 'mqtt_settings_port'), null);
+    assert.ok(!port.closest('.field-row').classList.contains('has-error'));
+});
+
+test('picking another value in a refused list or switch takes its message away', () => {
+    const env = boot();
+    const card = refusalCard(env);
+    card.querySelector('.btn-edit').click();
+    env.app.showActionError('mqtt_settings', 'qos', 'QoS refused');
+    env.app.showActionError('mqtt_settings', 'enabled', 'Cannot enable');
+    const qos = env.document.getElementById('mqtt_settings_qos');
+    const enabled = env.document.getElementById('mqtt_settings_enabled');
+
+    qos.value = '1';
+    personEvent(qos, 'change');
+    assert.strictEqual(messageUnder(env, 'mqtt_settings_qos'), null);
+    assert.strictEqual(messageUnder(env, 'mqtt_settings_enabled'), 'Cannot enable');
+
+    enabled.click();  // jsdom fires the switch's change as a browser does
+    assert.strictEqual(messageUnder(env, 'mqtt_settings_enabled'), null);
+});
+
+test('correcting one refused field leaves the other field\'s message', () => {
+    const env = boot();
+    const card = refusalCard(env);
+    card.querySelector('.btn-edit').click();
+    env.app.showActionError('mqtt_settings', 'port', 'Port must be 1-65535');
+    env.app.showActionError('mqtt_settings', 'broker', 'Broker is empty');
+
+    personTypes(env.document.getElementById('mqtt_settings_port'), '1883');
+
+    assert.strictEqual(messageUnder(env, 'mqtt_settings_port'), null);
+    assert.strictEqual(messageUnder(env, 'mqtt_settings_broker'), 'Broker is empty');
+});
+
+test('a redraw by an update leaves the refusal message where it is', () => {
+    const env = boot();
+    refusalCard(env);
+    env.app.showActionError('mqtt_settings', 'port', 'Port must be 1-65535');
+    env.app.showActionError('mqtt_settings', null, 'Settings not saved');
+
+    // The tick writes new values and dispatches its own change events.
+    env.app.updateDashboard({ mqtt_settings: { port: '1884', broker: 'other.local', enabled: 'false' } });
+
+    assert.strictEqual(env.document.getElementById('mqtt_settings_port').value, '1884');
+    assert.strictEqual(messageUnder(env, 'mqtt_settings_port'), 'Port must be 1-65535');
+    assert.strictEqual(env.document.querySelector('.card-error').textContent, 'Settings not saved');
+});
+
+test('a corrected field refused again shows the new reason', async () => {
+    const env = boot({ routes: {
+        '/api/ui/token': { body: { token: 'token-1' } },
+        '/api/ui/action': [
+            { body: { success: false, error: 'Port must be 1-65535' } },
+            { body: { success: false, error: 'Port 1 is reserved' } },
+        ],
+    } });
+    const card = refusalCard(env);
+    env.app.startPolling = () => {};
+    env.app.stopPolling = () => {};
+    const port = env.document.getElementById('mqtt_settings_port');
+    const save = async () => {
+        card.querySelector('.btn-save').click();
+        while (card.dataset.editing === 'true') await new Promise(r => setTimeout(r, 50));
+    };
+
+    card.querySelector('.btn-edit').click();
+    personTypes(port, '70000');
+    await save();
+    assert.strictEqual(messageUnder(env, 'mqtt_settings_port'), 'Port must be 1-65535');
+
+    card.querySelector('.btn-edit').click();
+    env.app.showActionError('mqtt_settings', 'port', 'Port must be 1-65535');  // as if it outlived Edit
+    personTypes(port, '1');
+    assert.strictEqual(messageUnder(env, 'mqtt_settings_port'), null);
+    await save();
+    assert.strictEqual(messageUnder(env, 'mqtt_settings_port'), 'Port 1 is reserved');
+});
+
+test('changing any field of a card takes the card\'s own message away', () => {
+    const env = boot();
+    const card = refusalCard(env);
+    card.querySelector('.btn-edit').click();
+    env.app.showActionError('mqtt_settings', null, 'Settings not saved');
+    env.app.showActionError('mqtt_settings', 'port', 'Port must be 1-65535');
+    assert.ok(card.querySelector('.card-error'));
+
+    personTypes(env.document.getElementById('mqtt_settings_broker'), 'b');
+
+    assert.strictEqual(card.querySelector('.card-error'), null);
+    assert.strictEqual(messageUnder(env, 'mqtt_settings_port'), 'Port must be 1-65535');
 });
