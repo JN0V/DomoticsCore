@@ -1174,6 +1174,52 @@ void test_ota_no_url_periodic_check_runs_once_per_interval() {
     HAL::Platform::resetMillisForTest();
 }
 
+
+// Issue #483: a firmware installed with the reboot left to a person, and a
+// check that fails (the manifest server down): the status keeps asking for the
+// restart, and names the failure; the error stays in getLastError().
+void test_ota_failed_check_keeps_asking_for_the_restart() {
+    HAL::Platform::setMillisForTest(1000);
+    OTAConfig config;
+    config.manifestUrl = "http://example.invalid/manifest.json";
+    config.autoReboot = false;
+    config.requireUploadHash = false;
+    OTAComponent ota(config);
+    ota.begin();
+    ota.setManifestFetcher([](const String&, String&) { return false; });
+
+    const uint8_t firmware[8] = {0xE9, 1, 2, 3, 4, 5, 6, 7};
+    TEST_ASSERT_TRUE(ota.beginUpload(sizeof(firmware)));
+    TEST_ASSERT_TRUE(ota.acceptUploadChunk(firmware, sizeof(firmware)));
+    TEST_ASSERT_TRUE(ota.finalizeUpload());
+    TEST_ASSERT_EQUAL_STRING("Update applied. Reboot to finish.", ota.getLastResult().c_str());
+
+    TEST_ASSERT_TRUE(ota.triggerImmediateCheck(true));
+    ota.loop();
+    const String status = ota.getLastResult();
+    TEST_ASSERT_TRUE_MESSAGE(status.indexOf("Reboot to finish") >= 0, status.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(status.indexOf("Failed to fetch manifest") >= 0, status.c_str());
+    TEST_ASSERT_EQUAL_STRING("Failed to fetch manifest", ota.getLastError().c_str());
+    TEST_ASSERT_EQUAL(static_cast<int>(OTAComponent::State::Error), static_cast<int>(ota.getState()));
+    HAL::Platform::resetMillisForTest();
+}
+
+// With nothing installed waiting, a failed check reads as before.
+void test_ota_failed_check_without_waiting_install_reads_as_before() {
+    HAL::Platform::setMillisForTest(1000);
+    OTAConfig config;
+    config.manifestUrl = "http://example.invalid/manifest.json";
+    config.autoReboot = false;
+    OTAComponent ota(config);
+    ota.begin();
+    ota.setManifestFetcher([](const String&, String&) { return false; });
+
+    TEST_ASSERT_TRUE(ota.triggerImmediateCheck(true));
+    ota.loop();
+    TEST_ASSERT_EQUAL_STRING("Failed to fetch manifest", ota.getLastResult().c_str());
+    HAL::Platform::resetMillisForTest();
+}
+
 // ============================================================================
 // Main
 // ============================================================================
@@ -1247,6 +1293,10 @@ int main(int argc, char** argv) {
     RUN_TEST(test_ota_upload_settles_in_reboot_pending_with_autoreboot);
     RUN_TEST(test_ota_abort_mid_transfer_lands_in_error_and_commits_nothing);
     RUN_TEST(test_ota_upload_progress_tracks_the_bytes_written);
+
+    // A failed check keeps the restart asked (#483)
+    RUN_TEST(test_ota_failed_check_keeps_asking_for_the_restart);
+    RUN_TEST(test_ota_failed_check_without_waiting_install_reads_as_before);
 
     // Lifecycle tests
     RUN_TEST(test_ota_begin_returns_ok);
