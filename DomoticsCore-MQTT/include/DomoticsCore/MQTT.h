@@ -230,6 +230,8 @@ public:
      * setSwitchOffMessage()), retained and straight to the client: a clean
      * disconnection makes the broker drop the Last Will, so nothing else
      * would tell a subscriber the device left.
+     * The publish queue is emptied: what waited for the link or for the rate
+     * limit is dropped, never sent at the next switch-on.
      */
     void switchOff();
 
@@ -288,7 +290,10 @@ public:
      * @param payload Message payload
      * @param qos Quality of Service level (0, 1, 2)
      * @param retain Retain message flag
-     * @return true if published successfully
+     * @return true if published or queued. False when refused: a full queue,
+     *         a packet over the client buffer, or MQTT switched off
+     *         (config.enabled false) with no live session, when nothing is
+     *         queued so that nothing stale leaves at switch-on.
      */
     bool publish(const String& topic, const String& payload, uint8_t qos = 0, bool retain = false);
 
@@ -359,6 +364,8 @@ public:
     
     /**
      * @brief Set configuration
+     * A configuration set to off with no live session empties the publish
+     * queue, as switchOff() does; a live session keeps enabled=true, and its queue.
      * @param cfg New configuration
      */
     void setConfig(const MQTTConfig& cfg);
@@ -482,6 +489,8 @@ private:
     void announceConnectionLost();
     void resendLostAnnouncement();
     void processMessageQueue();
+    /** @brief Empty the publish queue: MQTT is off, nothing waiting may leave at switch-on. */
+    void dropQueue();
     /**
      * @brief Advance the tumbling window and report whether a publish may go out now.
      *

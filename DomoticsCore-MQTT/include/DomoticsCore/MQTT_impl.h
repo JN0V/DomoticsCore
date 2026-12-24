@@ -285,6 +285,17 @@ inline void MQTTComponent::switchOff() {
         announceConnectionLost();
     }
     config.enabled = false;
+    // Off says nothing old at switch-on: what waited for the link or the rate
+    // limit is dropped, and publish() queues nothing until switched on again.
+    dropQueue();
+}
+
+inline void MQTTComponent::dropQueue() {
+    if (messageQueue.empty()) return;
+    DLOG_I(LOG_MQTT, "MQTT off: %u queued message(s) dropped", (unsigned)messageQueue.size());
+    messageQueue.clear();
+    messageQueue.shrink_to_fit();
+    queuedBytes = 0;
 }
 
 inline void MQTTComponent::resetReconnect() {
@@ -352,6 +363,14 @@ inline bool MQTTComponent::publish(const String& topic, const String& payload, u
     if (qos > 2) {
         DLOG_W(LOG_MQTT, "Invalid QoS %u for publish, clamping to 2", qos);
         qos = 2;
+    }
+
+    // Switched off: nothing is queued, or it would reach the broker, stale, at
+    // switch-on. A session the firmware opened itself with connect() while off
+    // still publishes, as before.
+    if (!config.enabled && !isConnected()) {
+        DLOG_D(LOG_MQTT, "MQTT off: message for '%s' not queued", topic.c_str());
+        return false;
     }
 
     // BUG-29: over the rate limit, defer rather than discard. This used to drop
@@ -537,6 +556,9 @@ inline void MQTTComponent::setConfig(const MQTTConfig& cfg) {
         DLOG_W(LOG_MQTT, "setConfig: preserving enabled=true for active connection");
         config.enabled = true;
     }
+    // Set to off with no live session (the link already lost, or never up):
+    // what waits in the queue would otherwise leave at switch-on.
+    if (!config.enabled) dropQueue();
     // BUG-8: Copy broker into persistent buffer. PubSubClient stores raw pointer.
     if (!config.broker.isEmpty()) {
         if (config.broker.length() >= sizeof(brokerBuffer_)) {
