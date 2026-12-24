@@ -108,11 +108,11 @@ All fields have sensible defaults. Fields are grouped by functional area.
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `wifiAutoConfig` | `bool` | `true` | Enables automatic AP mode when no SSID is configured |
-| `wifiSSID` | `String` | `""` | Station mode SSID. Empty triggers AP mode if `wifiAutoConfig` is true |
+| `wifiSSID` | `String` | `""` | Station mode SSID. Empty triggers AP mode if `wifiAutoConfig` is true. Set, it is the network the device tries at every boot, unless a network saved from the WiFi page has been joined: see [The Network Saved from the Page](#the-network-saved-from-the-page) |
 | `wifiPassword` | `String` | `""` | Station mode password |
 | `wifiAPSSID` | `String` | `""` | AP SSID. Empty means `{deviceName}-{XXXXXXXX}`: the name cut to 23 characters, then eight upper-case hex digits of the chip id (its upper word on ESP32, the whole 32-bit id on ESP8266). A stored empty AP SSID gets the same name |
 | `wifiAPPassword` | `String` | `""` | AP password. Empty creates an open access point |
-| `wifiRescueAPDelay` | `uint32_t` | `0` | ESP32 only. With `wifiSSID` set: once the network has been lost this long (ms), open the AP above (`wifiAPSSID`, `wifiAPPassword` of 8 characters or more) until the network is back. `0` = off. A stored `wifi_rescue` (the delay set from the WiFi page) replaces it, the network in the code too: it is the one stored WiFi setting read then. With `wifiSSID` and `wifiAPPassword` set, the component holds that AP name and password even at `0`, so a delay set later from the page finds them |
+| `wifiRescueAPDelay` | `uint32_t` | `0` | ESP32 only. With `wifiSSID` set: once the network has been lost this long (ms), open the AP above (`wifiAPSSID`, `wifiAPPassword` of 8 characters or more) until the network is back. `0` = off. A stored `wifi_rescue` (the delay set from the WiFi page) replaces it, the network in the code too: with the network saved from the page once joined, it is the one stored WiFi setting read then. With `wifiSSID` and `wifiAPPassword` set, the component holds that AP name and password even at `0`, so a delay set later from the page finds them |
 
 ### LED
 
@@ -399,6 +399,7 @@ Keys are organized by component group:
 | | `wifi_ap_ssid` | `s` | AP SSID |
 | | `wifi_ap_pass` | `s` | AP password |
 | | `wifi_rescue` | `i` (int) | Rescue AP delay in ms, `0` = off |
+| | `wifi_joined` | `b` | The stored `wifi_ssid` and `wifi_pass` were saved from the page and the device joined them. Absent: `false` |
 | **WebUI** | `webui_theme` | `s` | UI theme |
 | | `webui_color` | `s` | Primary accent color |
 | | `webui_auth` | `b` | Authentication enabled |
@@ -520,6 +521,19 @@ Every field a settings card edits is saved and loaded back at the next boot:
 - **Home Assistant**: node id, device name, discovery prefix, manufacturer, model and suggested area. `swVersion` has no field on the card; it is loaded from `ha_sw_ver` when present.
 - **OTA**: firmware URL and auto-reboot.
 - **SystemInfo**: the device name, which also updates the WebUI's copy so the page header follows it at once.
+- **WiFi**: any save of the card stores the network's name and password, "Connect to Network", the access point's tick, name and password, and the rescue delay (`wifi_*`), the firmware's network too when the device is on it. Without `wifiSSID` all of them are loaded back. With `wifiSSID` set, only the rescue delay is, and the network's name and password once the device has joined them: see below.
+
+### The Network Saved from the Page
+
+On a device whose firmware sets `wifiSSID`, a network saved from the WiFi card wins over the firmware's at the next boot once the device has joined it, and at every boot after, its router on or off, and over a later change of `wifiSSID`. Until then a boot goes back to the firmware's network, so a typing mistake is healed by a power cut.
+
+- **Saved from the page**: a name, and a name and password other than `wifiSSID` and `wifiPassword`. The firmware's network, stored by any save of the card, never is.
+- **Joined**: the station connected after an attempt on that name and password (`WifiEvents::EVENT_STA_CONNECTED`); the device then stores `wifi_joined`. A station still on the network it was on at the save has not joined the new one.
+- A save that stores another name or password, or the firmware's network, clears `wifi_joined` before it writes the network: a joined network, then a mistyped one, then a boot gives the firmware's network, not the one joined before.
+- At the boot, `loadWifiConfig()` drops the attempt `WifiComponent::begin()` started on the firmware's network and starts one on the stored network. Only the name and password change: "Connect to Network" and the access point's tick, name and password stay the firmware's.
+- A network stored by a version without `wifi_joined` is not known as joined: the firmware's stays. Saving it again from the page, and joining it, brings it back.
+- The way back to the firmware's network: save it again from the page. The application can also call `StorageComponent::remove("wifi_joined")` (or `remove("wifi_ssid")`).
+- Without `wifiSSID` nothing of this applies: the stored network is tried, joined or not.
 
 ### WebUI Self-Persistence
 
@@ -527,7 +541,7 @@ The WebUI component itself receives a `configCallback` that persists theme, devi
 
 ### WiFi Config Save Callback
 
-The WiFi config save lambda is always set on the `WifiComponent` (via `setConfigSaveCallback`) whenever Storage is available, regardless of whether the WifiWebUI provider is registered. This is critical for the STA fallback auto-save mechanism that prevents boot loops.
+The WiFi config save lambda is always set on the `WifiComponent` (via `setConfigSaveCallback`) whenever Storage is available, regardless of whether the WifiWebUI provider is registered. This is critical for the STA fallback auto-save mechanism that prevents boot loops. The same block subscribes to `WifiEvents::EVENT_STA_CONNECTED` to store `wifi_joined` (see [The Network Saved from the Page](#the-network-saved-from-the-page)).
 
 ---
 
