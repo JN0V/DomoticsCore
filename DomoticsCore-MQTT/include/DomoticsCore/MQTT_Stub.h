@@ -15,6 +15,7 @@
 #include <cstring>
 #include <string>
 #include <functional>
+#include <vector>
 
 namespace DomoticsCore {
 namespace HAL {
@@ -113,11 +114,20 @@ public:
         lastTopic = topic ? topic : "";
         lastPayload.assign(reinterpret_cast<const char*>(payload), length);
         lastRetained = retained;
+        published.push_back({lastTopic, lastPayload, retained});
         publishCount++;
         return true;
     }
     std::string lastTopic, lastPayload;
     bool lastRetained = false;
+    // Every message handed over, in order, for tests that must see what the
+    // broker received and in which order (#440, #434). A test may clear it.
+    struct Published {
+        std::string topic;
+        std::string payload;
+        bool retained;
+    };
+    std::vector<Published> published;
 
     bool subscribe(const char* topic, uint8_t qos = 0) override {
         (void)topic;
