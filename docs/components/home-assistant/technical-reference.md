@@ -375,7 +375,9 @@ Two orderings the store relies on and does not enforce:
 
 - a value that reached MQTT's own offline queue just before the component
   noticed the link was down is drained by MQTT before the store's flush is
-  dispatched, so the older copy goes out first;
+  dispatched, so the older copy goes out first; when MQTT was switched off
+  rather than the link lost, that queue is emptied and the value is lost
+  unless a later one follows;
 - the topic is resolved when the payload is sent, not when it is held, so a
   `nodeId` or `discoveryPrefix` changed during an outage republishes the held
   value on the topic the *new* discovery document advertises.

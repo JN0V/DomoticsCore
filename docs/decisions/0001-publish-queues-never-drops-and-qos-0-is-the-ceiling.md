@@ -31,12 +31,17 @@ carried the refusal back. The offline path already queued into
 
 `publish()` never drops a message the caller handed it: over the rate
 limit it queues, exactly as it does offline, and returns `true`; the queue
-governs the wire at the sustained rate. The single exception is a message
+governs the wire at the sustained rate. One exception is a message
 that can never be sent — a packet larger than the client's buffer
 (`topic + payload + 7` against `getBufferSize()`, 768 bytes on ESP8266),
 which is dropped where it is detected, named in a warning and counted in
 `publishErrors` (BUG-39), because retrying it forever held everything queued
-behind it. QoS 0 is the only delivery the component offers on publish; the
+behind it. The other is MQTT switched off, which is not a deferral (#438): off, `switchOff()`
+and a `setConfig()` whose `enabled = false` stands empty the queue, and
+`publish()` with no live session queues nothing and returns `false`, so a
+person who switched MQTT off hears nothing old at switch-on. A link lost
+with MQTT on still queues, and its messages leave when it returns.
+QoS 0 is the only delivery the component offers on publish; the
 parameter is kept for the API's shape and for `subscribe()`, and the
 documentation says so instead of promising acknowledgements.
 
