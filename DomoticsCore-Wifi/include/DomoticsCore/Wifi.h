@@ -132,6 +132,10 @@ private:
     // the 3 s in which the new network is to be tried.
     static constexpr uint32_t STA_SETTINGS_ANSWER_MS = 1000;
     bool staSettingsStored_ = false;         // stored; its attempt waits for the answer
+    // A station attempt started since that save, so with its settings. A flag,
+    // not a comparison of times: getMillis() turns every 49.7 days, and two
+    // times more than 24.9 days apart cannot be ordered.
+    bool attemptSinceSTASettings_ = false;
     
 public:
     /**
@@ -821,6 +825,7 @@ public:
         staSettingsDue_ = true;
         staSettingsStored_ = false;
         staSettingsAt_ = HAL::Platform::getMillis();
+        attemptSinceSTASettings_ = false;
         DLOG_I(LOG_WIFI, "STA network saved: '%s' (heap: %u)", ssid.c_str(), (unsigned)HAL::Platform::getFreeHeap());
     }
 
@@ -1014,8 +1019,7 @@ private:
         shouldConnect = true;
         // An attempt started since the save (the rescue AP's, at the save's
         // mode update) already holds these settings: it is left to finish.
-        if ((isConnecting || HAL::WiFiHAL::isConnected()) &&
-            (int32_t)(lastAttemptAt_ - staSettingsAt_) >= 0) {
+        if ((isConnecting || HAL::WiFiHAL::isConnected()) && attemptSinceSTASettings_) {
             return;
         }
         isConnecting = false;
@@ -1227,6 +1231,7 @@ private:
         lastAttemptAt_ = connectionStartTime;
         lastAttemptSsid_ = ssid;
         lastAttemptPassword_ = password;
+        attemptSinceSTASettings_ = true;
         connectionTimer.reset();
     }
     
