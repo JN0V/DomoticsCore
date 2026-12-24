@@ -226,8 +226,28 @@ public:
      * Clears config.enabled and leaves the Connected state even when the
      * broker has already dropped the link and loop() has not noticed it yet,
      * so neither setConfig() nor the reconnection in loop() brings it back.
+     * A live session first sends the switch-off message, if one is set (see
+     * setSwitchOffMessage()), retained and straight to the client: a clean
+     * disconnection makes the broker drop the Last Will, so nothing else
+     * would tell a subscriber the device left.
      */
     void switchOff();
+
+    /**
+     * @brief Message switchOff() sends, retained, before leaving a live session
+     * Sent straight to the client, never queued: a message queued after the
+     * disconnection would only leave at the next switch-on. Only switchOff()
+     * sends it; disconnect(), a session reopened for a changed setting, and a
+     * link the broker already dropped do not. An empty topic sends nothing
+     * (the default). HomeAssistant sets its availability topic and `offline`.
+     * @param topic Topic to publish on
+     * @param payload Payload to publish
+     */
+    void setSwitchOffMessage(const String& topic, const String& payload) {
+        switchOffTopic_ = topic;
+        switchOffPayload_ = payload;
+    }
+    const String& getSwitchOffTopic() const { return switchOffTopic_; }
     
     /**
      * @brief Reset reconnection and enable auto-retry
@@ -417,6 +437,8 @@ private:
     const char* clientCa_;        ///< The CA mqttClient was built with
     bool lossUnseen_ = false;     ///< mqtt/disconnected was published, no dispatch has delivered it yet
     bool reopenPending_ = false;  ///< A session setting changed while connected
+    String switchOffTopic_;       ///< see setSwitchOffMessage()
+    String switchOffPayload_;
 
     // State management
     MQTTState state;
