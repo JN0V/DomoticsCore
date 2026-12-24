@@ -108,6 +108,28 @@ for no connection when WiFi connects while `config.enabled` is false, and a stor
 of `false` is applied at start through `switchOff()`, which closes a session `begin()` may have
 opened with WiFi already up. `connect()` called directly still connects.
 
+A live session is left with a clean disconnection, after which the broker never sends the Last
+Will. So `switchOff()` first hands the client the switch-off message, when one is set, retained,
+straight to the client and never through the queue (a message queued after the disconnection
+would only leave at the next switch-on). A link the broker already dropped sends nothing.
+
+```cpp
+void setSwitchOffMessage(const String& topic, const String& payload);
+const String& getSwitchOffTopic() const;
+```
+
+Names the message `switchOff()` sends before leaving a live session. None by default (an empty
+topic sends nothing). The HomeAssistant component sets it to its availability topic and
+`"offline"`, whether the Last Will is on or off, and clears it in its `shutdown()`.
+
+When `"offline"` (or the will message) reaches the availability topic:
+
+- **The link drops** (broker, network, crash): the broker sends the Last Will, if `enableLWT`.
+- **`switchOff()` on a live session** (the page's "Enabled" switch, a stored `mqtt_enabled` of
+  `false`): the switch-off message, before the disconnection, Last Will on or off.
+- **`disconnect()`, `shutdown()`, a session reopened for a changed setting**: nothing; a reopen
+  publishes `"online"` again once connected (through HomeAssistant).
+
 ```cpp
 void resetReconnect();
 ```

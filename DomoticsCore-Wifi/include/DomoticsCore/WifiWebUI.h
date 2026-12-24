@@ -15,9 +15,9 @@ namespace WebUI {
 class WifiWebUI : public CachingWebUIProvider {
     WifiComponent* wifi; // non-owning
     std::function<void(const Components::WifiConfig&)> onConfigChanged; // unified callback for config persistence
-    // Keep pending credentials updated from UI
-    String pendingSsid;
-    String pendingPassword;
+    // A password saved in the save under way: a name that follows it in the
+    // same save keeps it (the component's settle wait marks the save).
+    bool passwordInSave = false;
     // Pending AP SSID typed while AP is disabled (applied on next enable)
     String pendingApSsid;
     
@@ -72,11 +72,8 @@ class WifiWebUI : public CachingWebUIProvider {
     
 public:
     explicit WifiWebUI(WifiComponent* c) : wifi(c) {
-        if (wifi) {
-            pendingSsid = wifi->getConfiguredSSID();
-            // State will be lazily initialized on first hasDataChanged() call
-            // to ensure WiFi component is fully initialized
-        }
+        // State will be lazily initialized on first hasDataChanged() call
+        // to ensure WiFi component is fully initialized
     }
 
     // Set callback for config persistence (optional) - unified callback
@@ -160,39 +157,44 @@ public:
                 return "{\"success\":false,\"error\":\"Unknown field\"}";
             }
             if (field == "ssid") {
+                // Set at once, then tried and stored once the save settles
+                // (WifiComponent::applySTASettingsSoon()), tick or no tick.
+                if (value.isEmpty()) {
+                    DLOG_W(LOG_WIFI_WEBUI, "Empty SSID refused: the network is kept");
+                    staSettingsState.reset();
+                    return "{\"success\":false,\"error\":\"SSID required\",\"refresh\":true}";
+                }
                 DLOG_D(LOG_WIFI_WEBUI, "Updated SSID to: '%s'", value.c_str());
-                pendingSsid = value;
+                if (!wifi->isSTASettingsApplyPending()) passwordInSave = false;
+                // A new name is an open network unless a password came in
+                // this save: the old network's password does not follow it.
+                wifi->setSTASSID(value, passwordInSave);
+                wifi->applySTASettingsSoon();
+                staSettingsState.reset();
                 return "{\"success\":true}";
             } else if (field == "sta_password") {
                 DLOG_D(LOG_WIFI_WEBUI, "Updated password (length: %d)", value.length());
-                pendingPassword = value;
+                wifi->setSTAPassword(value);
+                passwordInSave = true;
+                wifi->applySTASettingsSoon();
                 return "{\"success\":true}";
             } else if (field == "wifi_enabled") {
                 bool enable = (value == "true" || value == "1" || value == "on");
                 
                 if (enable) {
                     // Validate: cannot enable STA without SSID
-                    if (pendingSsid.isEmpty()) {
+                    if (wifi->getConfiguredSSID().isEmpty()) {
                         DLOG_W(LOG_WIFI_WEBUI, "Cannot enable WiFi: no SSID configured");
                         staSettingsState.reset();
                         return "{\"success\":false,\"error\":\"SSID required\",\"refresh\":true}";
                     }
                     
-                    // Lightweight path: set credentials directly on member vars
-                    // (avoids constructing intermediate WifiConfig with 6+ Strings at low heap)
-                    DLOG_I(LOG_WIFI_WEBUI, "Enabling WiFi with SSID='%s' (heap: %u)", pendingSsid.c_str(), (unsigned)HAL::Platform::getFreeHeap());
-                    if (pendingPassword.isEmpty() && pendingSsid == wifi->getConfiguredSSID()) {
-                        // Nothing typed for the same network: keep its saved password
-                        wifi->setSTAEnabled(true);
-                    } else {
-                        // A typed password, or a new network joined with what was typed
-                        // (empty: an open network)
-                        wifi->setSTACredentials(pendingSsid, pendingPassword, true);
-                    }
+                    // Lightweight path: flip the flags only. A name or password
+                    // saved before it is already set on the component.
+                    DLOG_I(LOG_WIFI_WEBUI, "Enabling WiFi with SSID='%s' (heap: %u)", wifi->getConfiguredSSID().c_str(), (unsigned)HAL::Platform::getFreeHeap());
+                    wifi->setSTAEnabled(true);
                     wifi->scheduleUpdateWifiMode();
                     wifi->scheduleConfigSave();
-                    
-                    pendingPassword = "";
                 } else {
                     // Disabling: lightweight — just flip the flag, the saved
                     // network name and password are kept for the next switch-on
@@ -232,17 +234,11 @@ public:
                     pendingApSsid = "";
                 } else {
                     cfg.enableAP = false;
-                    // When disabling AP, apply pending STA credentials if available
-                    if (pendingSsid.length()) {
-                        // Nothing typed for the same network: keep its saved
-                        // password; a typed password, or a new network joined
-                        // with what was typed (empty: an open network)
-                        if (!(pendingPassword.isEmpty() && pendingSsid == cfg.ssid)) {
-                            cfg.password = pendingPassword;
-                        }
-                        cfg.ssid = pendingSsid;
+                    // When disabling AP, the station takes over its network
+                    // (a name or password saved before it is already set)
+                    if (cfg.ssid.length()) {
                         cfg.autoConnect = true;
-                        DLOG_I(LOG_WIFI_WEBUI, "Applying pending STA credentials: SSID='%s'", pendingSsid.c_str());
+                        DLOG_I(LOG_WIFI_WEBUI, "Applying STA credentials: SSID='%s'", cfg.ssid.c_str());
                     }
                 }
                 
@@ -319,7 +315,7 @@ public:
             JsonDocument doc;
             // STA fields
             doc["wifi_enabled"] = wifi->isWifiEnabled() ? "true" : "false";
-            doc["ssid"] = pendingSsid.length() ? pendingSsid : wifi->getConfiguredSSID();
+            doc["ssid"] = wifi->getConfiguredSSID();
             doc["sta_password"] = ""; // never echo back
             // AP fields
             doc["ap_enabled"] = wifi->isAPEnabled() ? "true" : "false";

@@ -345,6 +345,8 @@ Credentials can be changed at runtime through multiple methods:
 - **`setSTACredentials(ssid, password, enable)`**: Lightweight alternative that avoids constructing a `WifiConfig` object (which allocates 6+ Strings). Preferred in low-heap paths such as HTTP handlers.
 - **`setSTAEnabled(enable)`**: Switches STA on or off without touching the configured SSID and password, so a switch-off then switch-on keeps the saved credentials.
 - **`setConfig(cfg)`**: Full configuration update. Schedules a deferred mode update via `pendingModeUpdate_`.
+- **`setSTASSID(ssid, keepPassword)`** and **`setSTAPassword(password)`**: Set the network name or the password alone, as the WiFi page saves them. A new name drops the old network's password (an open network) unless `keepPassword`; the same name keeps it. Nothing is tried nor saved by them.
+- **`applySTASettingsSoon()`**: Once `STA_SETTINGS_SETTLE_MS` (3 s) have passed with no new call, `loop()` saves the configuration and, when the station is wanted, leaves the network it is on and tries the one set; with the rescue AP open, the AP stays open beside the attempt and closes once the network answers. With the station off the settings are saved and not tried. An attempt already started since the last call (the switch-on's mode update) is left to finish. `isSTASettingsApplyPending()` is true during the wait.
 
 All methods update internal state; actual mode changes are applied via `updateWifiMode()`.
 
@@ -434,23 +436,24 @@ The `wifi_scan` card carries two more:
 
 ### Pending State
 
-`WifiWebUI` maintains pending values that buffer user input before applying:
+The network name and password are not held by `WifiWebUI`: each is set on the component as it comes, and the card shows the network the component is set to. The page keeps:
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `pendingSsid` | String | SSID typed in the UI, applied when `wifi_enabled` toggles on |
-| `pendingPassword` | String | Password from UI, cleared after applying credentials |
+| `passwordInSave` | bool | A password came in the save under way (the component's settle wait); a name that follows it in the same save keeps it |
 | `pendingApSsid` | String | AP SSID typed while AP is disabled, applied on next AP enable |
 
 ### POST Handling
 
 All settings changes go through `handleWebUIRequest()` with `contextId = "wifi_settings"`, `"wifi_scan"` or the legacy `"wifi_sta_settings"`, and `method = "POST"`. `wifi_scan` accepts `scan_networks` and refuses every other field: a card answers for what it declares. Key behaviors:
 
-- **wifi_enabled = true**: Validates SSID is not empty, schedules deferred mode update and config save. With no password typed and the SSID unchanged, it calls `setSTAEnabled(true)` and the saved password is kept; otherwise it applies the typed SSID and password (empty: an open network) via `setSTACredentials()`.
-- **wifi_enabled = false**: Disables STA via `setSTAEnabled(false)`; the saved SSID and password are kept.
-- **ap_enabled toggle**: Uses full Get/Override/Set pattern on `WifiConfig`.
+- **ssid**: Set at once with `setSTASSID()`, then `applySTASettingsSoon()`: the network is tried and stored once the save settles, with or without the "Connect to Network" tick. A new name is an open network unless a password came earlier in the same save; the old network's password does not follow it. An empty name is refused with `SSID required`: nothing is tried nor stored, and the device keeps its network.
+- **sta_password**: Set at once on the network set with `setSTAPassword()`, then `applySTASettingsSoon()`: tried and stored once the save settles. Only its length is logged; it is never sent back.
+- **wifi_enabled = true**: Validates SSID is not empty, schedules deferred mode update and config save, and calls `setSTAEnabled(true)`: a name or password saved before it is already set.
+- **wifi_enabled = false**: Disables STA via `setSTAEnabled(false)`; the saved SSID and password are kept. A name or password saved in the same save is stored and not tried.
+- **ap_enabled toggle**: Uses full Get/Override/Set pattern on `WifiConfig`; switched off, the station takes over its configured network.
 - **rescue_delay**: Minutes, 0 to 1440, set with `setRescueAPDelay()` and saved; anything else is refused with `Invalid delay`. A delay above 0 without an AP password of 8 characters or more is refused too, its error saying the rescue AP cannot open and why.
-- **wifi_enabled = true while the rescue AP is open**: the AP stays open and the station tries the settings at once.
+- **wifi_enabled = true, or a name or password saved, while the rescue AP is open**: the AP stays open and the station tries the settings at once; the AP closes when the network answers.
 - **ap_ssid change**: Applied immediately if AP is running (Get/Override/Set pattern); stored as `pendingApSsid` if AP is disabled.
 - **scan_networks**: Triggers `startScanAsync()`; answers `Scan already running` when one is in flight, `Scan did not start` when the SDK refused it. The result is read back from the component by `getWebUIData("wifi_scan")`, which answers `No scan yet` until the first scan.
 
