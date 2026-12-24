@@ -61,6 +61,10 @@ public:
     // too. An entity that never publishes attributes keeps a document without
     // the key, so its size is unchanged.
     bool attributesPublished = false;
+    // Set by the component when that first publish found the document already
+    // sent: the next loop() turn without a discovery pass sends it again, one
+    // entity a turn, and any document built for the entity clears it.
+    bool attributesAnnouncePending = false;
 
     // Topic generation (zero-heap: snprintf into caller-provided buffer).
     // Each returns the length the topic needed, so a caller can tell a fit from

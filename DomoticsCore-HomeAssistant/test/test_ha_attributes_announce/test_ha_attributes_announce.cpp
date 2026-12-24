@@ -222,6 +222,92 @@ void test_a_document_over_the_field_with_the_topic_is_sent_without_it() {
     core.shutdown();
 }
 
+// A connected device with `count` sensors s0..s(count-1), all announced.
+static HomeAssistantComponent* addManySensors(Core& core, PublishLog& log, int count) {
+    HAConfig config;
+    HA::setField(config.nodeId, "test_node", sizeof(config.nodeId));
+    auto owned = std::make_unique<HomeAssistantComponent>(config);
+    HomeAssistantComponent* ha = owned.get();
+    for (int i = 0; i < count; i++) owned->addSensor(String("s") + i, String("S") + i);
+    core.addComponent(std::move(owned));
+    core.begin();
+    recordPublishes(core, log);
+    simulateMqttConnect(core);
+    for (int i = 0; i < count + 10; i++) core.loop();
+    return ha;
+}
+
+static int countSince(const PublishLog& log, size_t from, const String& topic, const char* payload = nullptr) {
+    int n = 0;
+    for (size_t i = from; i < log.size(); i++) {
+        if (log.topics[i] != topic) continue;
+        if (payload && log.payloads[i] != payload) continue;
+        n++;
+    }
+    return n;
+}
+
+// 20 sensors publish their first attributes in one loop turn: all 20 leave,
+// and every document is sent again naming its topic, on later turns. Sending
+// each document from the publish put 40 events on a queue that holds 32.
+void test_first_attributes_of_many_entities_in_one_turn_all_leave() {
+    PublishLog log;
+    Core core;
+    HomeAssistantComponent* ha = addManySensors(core, log, 20);
+
+    const size_t mark = log.size();
+    for (int i = 0; i < 20; i++) {
+        JsonDocument attrs;
+        attrs["calibrated"] = true;
+        ha->publishAttributes(String("s") + i, attrs);
+    }
+    for (int i = 0; i < 40; i++) core.loop();
+
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(0, core.getEventBus().getDroppedCount(), "events were dropped");
+    for (int i = 0; i < 20; i++) {
+        const String base = String("homeassistant/sensor/test_node/s") + i;
+        const String attrsTopic = base + "/attributes";
+        TEST_ASSERT_EQUAL_INT_MESSAGE(1, countSince(log, mark, attrsTopic, "{\"calibrated\":true}"),
+            (String("attributes lost for s") + i).c_str());
+        TEST_ASSERT_EQUAL_INT_MESSAGE(1, countSince(log, mark, base + "/config"),
+            (String("document not sent again once for s") + i).c_str());
+        TEST_ASSERT_TRUE_MESSAGE(lastConfigSince(log, mark, (base + "/config").c_str()).indexOf(
+            String("\"json_attr_t\":\"") + attrsTopic + "\"") >= 0,
+            (String("document does not name the topic for s") + i).c_str());
+    }
+    core.shutdown();
+}
+
+// 12 sensors publish a state and their first attributes in one loop turn:
+// the 12 states and the 12 attributes all leave, as before attributes were
+// announced; the documents follow.
+void test_states_and_first_attributes_in_one_turn_all_leave() {
+    PublishLog log;
+    Core core;
+    HomeAssistantComponent* ha = addManySensors(core, log, 12);
+
+    const size_t mark = log.size();
+    for (int i = 0; i < 12; i++) {
+        ha->publishState(String("s") + i, String("21.5"));
+        JsonDocument attrs;
+        attrs["calibrated"] = true;
+        ha->publishAttributes(String("s") + i, attrs);
+    }
+    for (int i = 0; i < 40; i++) core.loop();
+
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(0, core.getEventBus().getDroppedCount(), "events were dropped");
+    for (int i = 0; i < 12; i++) {
+        const String base = String("homeassistant/sensor/test_node/s") + i;
+        TEST_ASSERT_EQUAL_INT_MESSAGE(1, countSince(log, mark, base + "/state", "21.5"),
+            (String("state lost for s") + i).c_str());
+        TEST_ASSERT_EQUAL_INT_MESSAGE(1, countSince(log, mark, base + "/attributes", "{\"calibrated\":true}"),
+            (String("attributes lost for s") + i).c_str());
+        TEST_ASSERT_EQUAL_INT_MESSAGE(1, countSince(log, mark, base + "/config"),
+            (String("document not sent again once for s") + i).c_str());
+    }
+    core.shutdown();
+}
+
 static int runAllTests() {
     UNITY_BEGIN();
     RUN_TEST(test_an_entity_with_no_attributes_is_unchanged);
@@ -229,6 +315,8 @@ static int runAllTests() {
     RUN_TEST(test_refused_attributes_are_not_announced);
     RUN_TEST(test_a_pass_under_way_announces_the_topic_once);
     RUN_TEST(test_a_document_over_the_field_with_the_topic_is_sent_without_it);
+    RUN_TEST(test_first_attributes_of_many_entities_in_one_turn_all_leave);
+    RUN_TEST(test_states_and_first_attributes_in_one_turn_all_leave);
     return UNITY_END();
 }
 

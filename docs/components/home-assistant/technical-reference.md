@@ -293,8 +293,10 @@ Home Assistant reads attributes only from the topic the entity's discovery
 document names (`json_attr_t`). With no `jsonAttributesTopic` set by hand, the
 first attributes published make the document name the generated topic,
 `<prefix>/<component>/<node_id>/<id>/attributes`: if the document already went
-out it is sent once more, and attributes held while the broker is down are named
-by the discovery of the next connection. Later publishes do not send the
+out it is sent once more, from `loop()`, one entity a turn after any discovery
+pass, so many first publishes in one turn do not overflow the event queue; and
+attributes held while the broker is down are named by the discovery of the next
+connection. Later publishes do not send the
 document again, and an entity that never publishes attributes keeps a document
 without the key. A publish that is refused (over the event field, no heap)
 announces nothing. A document that the generated topic alone takes over the
@@ -442,6 +444,7 @@ static constexpr size_t HA_TOPIC_BUF_SIZE = 128;
 | `valueTemplate` | `String` | `""` | Emitted as `val_tpl`; the expression Home Assistant applies to the state topic's payload |
 | `jsonAttributesTopic` | `String` | `""` | Emitted as `json_attr_t`; a JSON payload there becomes the entity's attributes. Left empty, `json_attr_t` names the generated attributes topic once `publishAttributes()` has been called for the entity |
 | `attributesPublished` | `bool` | `false` | Set by the component when attributes were published or held for the entity; the document then names the attributes topic |
+| `attributesAnnouncePending` | `bool` | `false` | Set by the component when the first attributes found the document already sent; `loop()` sends it again and clears it |
 | `useAvailability` | `bool` | `true` | `false` leaves the availability block out, so the entity stays readable while the device is offline |
 
 The five discovery fields above are emitted only when set; an entity that sets none of them produces the same document as before they existed. `stateTopicOverride` and `jsonAttributesTopic` also redirect `getStateTopic()` and `getAttributesTopic()`, so `publishState()`, `publishStateJson()` and `publishAttributes()` land where the discovery config told Home Assistant to read. `entityCategory` accepts `"diagnostic"` and `"config"`; any other value is left out of the document with a warning, since Home Assistant would reject the whole config. Set the fields through `HomeAssistantComponent::entity(id)` after `add*()` and before the connect that publishes discovery; after it, `republishEntity(id)`.

@@ -194,6 +194,7 @@ public:
             publishNextDiscovery();
             return;
         }
+        if (announceNextAttributesTopic()) return;
         if (pendingPublishes.empty()) return;
 
         size_t sent = 0;
@@ -472,12 +473,18 @@ public:
         if (!publishOrHold(entity, payload, true)) return;
         // Home Assistant reads attributes only from the topic a document names.
         // The first ones published make the document name the generated topic:
-        // sent again now if it already went out, or at the next discovery if
-        // they are held. Once only — later publishes leave the document alone.
+        // sent again if it already went out, or at the next discovery if they
+        // are held. Once only — later publishes leave the document alone.
+        // Sent from loop(), one a turn, not from here: twenty first publishes
+        // in one turn would put forty events on a queue that holds 32, and the
+        // oldest — attributes and states of the same turn — would be lost.
+        HAL::Platform::LockGuard guard(storeLock);
         if (entity->attributesPublished) return;
         entity->attributesPublished = true;
         if (!entity->jsonAttributesTopic.isEmpty()) return;  // already named, by hand
-        if (mqttConnected && !discoveryWillReach(entity)) republishEntity(id);
+        // A discovery pass that has yet to reach the entity clears this when
+        // it sends the document, so the document never leaves twice.
+        if (mqttConnected) entity->attributesAnnouncePending = true;
     }
     
     // ========== Availability ==========
@@ -699,13 +706,17 @@ private:
         return holdForReconnect(entity, payload, attributes);
     }
 
-    // Whether the discovery pass under way has yet to send this entity's
-    // document: it will be built then, so sending it now would send it twice.
-    bool discoveryWillReach(HAEntity* entity) {
-        HAL::Platform::LockGuard guard(storeLock);
-        if (!discoveryPending) return false;
-        for (size_t i = discoveryNext; i < entities.size(); i++) {
-            if (entities[i].get() == entity) return true;
+    // Sends again the document of one entity whose first attributes were
+    // published after it went out, now naming their topic. One a turn, as a
+    // discovery pass does: true when one was sent.
+    bool announceNextAttributesTopic() {
+        for (const auto& entity : entities) {
+            if (!entity->attributesAnnouncePending) continue;
+            JsonDocument deviceDoc;
+            JsonObject device = deviceDoc.to<JsonObject>();
+            buildDeviceInfo(device);
+            publishEntityDiscovery(entity.get(), device);
+            return true;
         }
         return false;
     }
@@ -1015,6 +1026,9 @@ private:
             DLOG_W(LOG_HA, "Entity '%s': entity_category '%s' is not one Home Assistant accepts; left out",
                    entity->id.c_str(), entity->entityCategory.c_str());
         }
+        // This document names whatever attributes were published: an
+        // announcement still waiting for loop() would only send it twice.
+        entity->attributesAnnouncePending = false;
         JsonDocument doc;
         entity->buildDiscoveryPayload(doc, config.nodeId, config.discoveryPrefix, 
                                      device, config.availabilityTopic);
