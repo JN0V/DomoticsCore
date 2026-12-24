@@ -509,9 +509,11 @@ bool OTAComponent::performCheck(bool force) {
     // hourly one, or "check now") downloaded and wrote it again, wearing
     // the flash, until someone restarted. Leave the installed firmware and
     // the message asking for the restart in place; the first check after
-    // the restart runs as on any start. A forced check, or an install from
-    // an address a person gives, still installs.
-    if (!force && config.manifestUrl.isEmpty() && installAwaitingReboot) {
+    // the restart runs as on any start. This holds for a forced check too:
+    // the page's "Check for Updates" and POST /api/ota/check ask with force,
+    // and with no manifest there is no version force could override. An
+    // upload, or an install from an address a person gives, still installs.
+    if (config.manifestUrl.isEmpty() && installAwaitingReboot) {
         DLOG_I(LOG_OTA, "Check skipped: installed firmware waits a manual reboot");
         scheduleNextCheck();
         return true;

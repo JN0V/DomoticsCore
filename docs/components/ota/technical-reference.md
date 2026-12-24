@@ -93,7 +93,7 @@ Creates the component with the given configuration. Default-constructed `OTAConf
 bool triggerImmediateCheck(bool force = false);
 ```
 
-Schedules a manifest/URL check to execute on the next `loop()` iteration. When `force` is `true`, the check proceeds even if the manifest version indicates the firmware is already up to date.
+Schedules a manifest/URL check to execute on the next `loop()` iteration. When `force` is `true`, the check proceeds even if the manifest version indicates the firmware is already up to date. With no manifest, once a firmware installed with `autoReboot` off waits a manual reboot, a check, forced or not, downloads and writes nothing until the restart (see Direct URL Update).
 
 Returns `true` (always succeeds in scheduling).
 
@@ -201,7 +201,7 @@ The internal `ManifestInfo` struct captures `version`, `url`, `sha256`, `signatu
 
 ### 2. Direct URL Update
 
-When only `updateUrl` is configured (no manifest), `performCheck()` uses the URL directly without version comparison. With `autoReboot` off, once a firmware is installed (from that URL, a URL given to `triggerUpdateFromUrl()`, or an upload) and waits a manual reboot, later checks, periodic or from `triggerImmediateCheck()`, download and write nothing more: the status keeps `"Update applied. Reboot to finish."` until the restart, after which checks run as on any start. A failed download is tried again at the next check; `triggerImmediateCheck(true)` and `triggerUpdateFromUrl()` still install.
+When only `updateUrl` is configured (no manifest), `performCheck()` uses the URL directly without version comparison. With `autoReboot` off, once a firmware is installed (from that URL, a URL given to `triggerUpdateFromUrl()`, or an upload) and waits a manual reboot, later checks, periodic or asked by hand (`triggerImmediateCheck()`, forced or not, as the WebUI's "Check for Updates" and `POST /api/ota/check` do), download and write nothing more: the status keeps `"Update applied. Reboot to finish."` until the restart, after which checks run as on any start. A failed download is tried again at the next check; an upload and `triggerUpdateFromUrl()` still install. With a manifest, checks are as before.
 
 ### 3. Manual Upload
 
