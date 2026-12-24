@@ -95,6 +95,7 @@ ComponentStatus OTAComponent::begin() {
     pendingUrlForce = false;
     pendingUrl.clear();
     pendingUrlSha256.clear();
+    installAwaitingReboot = false;
     uploadSession = UploadSession{};
     progress = 0.0f;
     downloadedBytes = 0;
@@ -241,6 +242,8 @@ bool OTAComponent::beginUpload(size_t expectedSize, const String& expectedSha256
         lastError = HAL::OTAUpdate::errorString();
         return false;
     }
+    // The update opened rewrites whatever a previous install staged.
+    installAwaitingReboot = false;
 
     // A previous session may have been abandoned without finishing its digest.
     uploadSha.abort();
@@ -500,6 +503,22 @@ bool OTAComponent::performCheck(bool force) {
         return false;
     }
 
+    // #436: with no manifest the update address carries no version, so a
+    // check cannot tell the firmware it serves from the one just installed.
+    // Once that install waits a person's restart, every later check (the
+    // hourly one, or "check now") downloaded and wrote it again, wearing
+    // the flash, until someone restarted. Leave the installed firmware and
+    // the message asking for the restart in place; the first check after
+    // the restart runs as on any start. This holds for a forced check too:
+    // the page's "Check for Updates" and POST /api/ota/check ask with force,
+    // and with no manifest there is no version force could override. An
+    // upload, or an install from an address a person gives, still installs.
+    if (config.manifestUrl.isEmpty() && installAwaitingReboot) {
+        DLOG_I(LOG_OTA, "Check skipped: installed firmware waits a manual reboot");
+        scheduleNextCheck();
+        return true;
+    }
+
     transition(State::Checking, "Checking for updates");
 
     ManifestInfo manifest;
@@ -574,6 +593,12 @@ bool OTAComponent::installFromUrl(const String& url, const String& expectedSha25
     if (url.isEmpty()) {
         return false;
     }
+    // #436: an install from an address replaces the message asking for the
+    // restart, whatever its outcome. A failed one (no answer, refused) leaves
+    // the device as before any install on main: the next check, periodic or
+    // by hand, downloads and installs again. Only a check skips while the
+    // flag is set, so this runs for a person's install alone.
+    installAwaitingReboot = false;
     if (!downloader) {
         lastError = "No downloader set";
         transition(State::Error, lastError);
@@ -768,6 +793,7 @@ bool OTAComponent::finalizeUpdateOperation(const String& source, bool autoReboot
     } else {
         transition(State::Idle, source + " complete");
         lastResult = kAppliedAwaitingReboot;
+        installAwaitingReboot = true;
         DLOG_I(LOG_OTA, "%s complete. Manual reboot required.", source.c_str());
     }
 
