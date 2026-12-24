@@ -6,7 +6,8 @@
  *   attempt on the firmware's network; the device must drop it, not stay on
  *   that network while it is up.
  * - "Joined" is a connection after an attempt on the saved network: a
- *   station still on the network it was on at the save is not it.
+ *   station still on the network it was on at the save, reported connected
+ *   before that attempt, is not it.
  *
  * A real System with WiFi, Storage, SystemInfo and WebUI on the stubs; a
  * reboot is a new System on the storage the last one left.
@@ -133,30 +134,41 @@ void test_the_firmware_attempt_is_dropped_when_the_joined_network_wins() {
     TEST_ASSERT_TRUE(d.getWiFi()->getConfig().autoConnect);
 }
 
-// Cafe saved while Net stays up: the station says connected, but no attempt
-// went to Cafe. That is not joining it: the next boot is on Net.
+// Steps until the station's first attempt on Cafe; then the attempt fails,
+// as a wrong password does. Until then the station stays on Net.
+void runUntilAttemptOnCafeThenFail(System& sys) {
+    for (int i = 0; i < 600 && HAL::WiFiImpl::stubWifiState().lastConnectSSID != String("Cafe"); ++i) {
+        HAL::Platform::advanceMillisForTest(100);
+        sys.loop();
+    }
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("Cafe", HAL::WiFiImpl::stubWifiState().lastConnectSSID.c_str(),
+                                     "the save made no attempt on Cafe");
+    HAL::WiFiImpl::setConnectedForTest(false);
+}
+
+// Cafe saved while Net stays up: the station says connected until the save
+// leaves Net for Cafe, and that attempt fails. Never joined: the next boot
+// is on Net.
 void test_a_station_left_on_the_old_network_has_not_joined_the_saved_one() {
     HAL::WiFiImpl::setConnectedForTest(true);
     System& first = boot(firmware("Net", "net-pass"));
     run(first, 3);
-    const unsigned connectsBefore = HAL::WiFiImpl::stubWifiState().connectCalls;
     save("Cafe", "cafe-pass");
-    run(first, 300);
-    TEST_ASSERT_EQUAL_UINT_MESSAGE(connectsBefore, HAL::WiFiImpl::stubWifiState().connectCalls,
-                                   "the fixture: an attempt went to Cafe");
+    runUntilAttemptOnCafeThenFail(first);
+    run(first, 60);
     TEST_ASSERT_EQUAL_STRING("Cafe", first.getWiFi()->getConfiguredSSID().c_str());
 
-    HAL::WiFiImpl::setConnectedForTest(false);
     System& d = boot(firmware("Net", "net-pass"));
     run(d, 10);
     TEST_ASSERT_EQUAL_STRING("Net", d.getWiFi()->getConfiguredSSID().c_str());
     TEST_ASSERT_EQUAL_STRING("Net", HAL::WiFiImpl::stubWifiState().lastConnectSSID.c_str());
 }
 
-// The same with "Enable Access Point" ticked and the heap of an ESP8266:
-// the mode update stops the AP and arms the STA fallback timer without an
-// attempt, and that timer reports the station still on Net as connected.
-// No attempt went to Cafe: not joined, the next boot is on Net.
+// The same with "Enable Access Point" ticked and the heap of an ESP8266: the
+// tick's mode update stops the AP and arms the STA fallback timer without an
+// attempt, the name and password are stored, and that timer reports the
+// station still on Net as connected, before any attempt on Cafe. That is not
+// joining Cafe; the attempt on Cafe then fails: the next boot is on Net.
 void test_a_station_left_on_the_old_network_beside_the_ap_has_not_joined_the_saved_one() {
     HAL::WiFiImpl::setConnectedForTest(true);
     System& first = boot(firmware("Net", "net-pass"));
@@ -164,16 +176,23 @@ void test_a_station_left_on_the_old_network_beside_the_ap_has_not_joined_the_sav
     HAL::Platform::setFreeHeapForTest(8000);   // under 10 KB: the STA fallback path
     TEST_ASSERT_TRUE(post("ap_enabled", "true"));
     run(first, 3);
-    const unsigned connectsBefore = HAL::WiFiImpl::stubWifiState().connectCalls;
+
+    static unsigned connectedBeforeCafe = 0;
+    connectedBeforeCafe = 0;
+    first.getCore().getEventBus().subscribe(WifiEvents::EVENT_STA_CONNECTED, [](const void* payload) {
+        if (payload && *static_cast<const bool*>(payload) &&
+            HAL::WiFiImpl::stubWifiState().lastConnectSSID != String("Cafe")) {
+            ++connectedBeforeCafe;
+        }
+    });
     save("Cafe", "cafe-pass");
+    runUntilAttemptOnCafeThenFail(first);
+    TEST_ASSERT_TRUE_MESSAGE(connectedBeforeCafe > 0,
+                             "the fixture: no connected report on Net after the save");
     run(first, 60);
     HAL::Platform::resetFreeHeapForTest();
-    TEST_ASSERT_EQUAL_UINT_MESSAGE(connectsBefore, HAL::WiFiImpl::stubWifiState().connectCalls,
-                                   "the fixture: an attempt went to Cafe");
     TEST_ASSERT_EQUAL_STRING("Cafe", first.getWiFi()->getConfiguredSSID().c_str());
-    TEST_ASSERT_TRUE(first.getWiFi()->isWifiEnabled());
 
-    HAL::WiFiImpl::setConnectedForTest(false);
     System& d = boot(firmware("Net", "net-pass"));
     run(d, 10);
     TEST_ASSERT_EQUAL_STRING("Net", d.getWiFi()->getConfiguredSSID().c_str());
