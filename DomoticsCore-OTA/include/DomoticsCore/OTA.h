@@ -157,10 +157,16 @@ private:
     bool pendingUrlForce = false;
     String pendingUrl;
     String pendingUrlSha256;
-    // A firmware was installed with automatic reboot off and waits a person's
-    // restart: a check from the update address (no manifest) installs nothing
-    // more until then (#436). Not kept across a restart.
+    // A firmware was installed with automatic reboot off, or from the update
+    // address with its record not kept (#472), and waits a person's restart:
+    // a check from the update address (no manifest) installs nothing more
+    // until then (#436). Not kept across a restart.
     bool installAwaitingReboot = false;
+    // #472: the fingerprint of the firmware installed from the update address
+    // whose record was not kept, while it waits a person's restart. A check
+    // then compares instead of skipping: the same firmware is not written
+    // again, another one is installed. Empty otherwise.
+    String awaitingUnkeptFingerprint;
     // #454: the firmware this boot runs, as the last install recorded it in
     // non-volatile storage: the address it came from (empty for an upload)
     // and a fingerprint of its bytes. Read once per boot, at the first need;
@@ -176,7 +182,7 @@ private:
 
     // Helpers
     void loadRunningRecord();
-    void recordInstall(const String& url, const String& fingerprint);
+    bool recordInstall(const String& url, const String& fingerprint);
     bool fingerprintFromUrl(const String& url, String& outFingerprint);
     void scheduleNextCheck(uint32_t delayMs = 0);
     void transition(State nextState, const String& reason = "");
@@ -186,7 +192,10 @@ private:
     bool installFromUrl(const String& url, const String& expectedSha256, bool allowDowngrade);
     // TODO: installFromStream requires Stream type which is Arduino-specific
     // bool installFromStream(Stream& stream, size_t size, const String& expectedSha256);
-    bool finalizeUpdateOperation(const String& source, bool autoRebootPending);
+    // awaitingRebootResult: the status when the restart is left to a person
+    // (null: "Update applied. Reboot to finish.").
+    bool finalizeUpdateOperation(const String& source, bool autoRebootPending,
+                                 const char* awaitingRebootResult = nullptr);
     bool verifySha256(const uint8_t* digest, const String& expectedHex);
     bool isNewerVersion(const String& candidate) const;
     void publishStatusEvent(const char* topic, std::function<void(JsonDocument&)> fn, bool sticky);
