@@ -263,6 +263,20 @@ inline void MQTTComponent::disconnect() {
 
 inline void MQTTComponent::switchOff() {
     if (isConnected()) {
+        // Before the clean disconnection, after which the broker never sends
+        // the will: handed to the client now, since a queued one would wait
+        // for the next switch-on.
+        if (!switchOffTopic_.isEmpty()) {
+            if (mqttClient->publish(switchOffTopic_.c_str(),
+                                    reinterpret_cast<const uint8_t*>(switchOffPayload_.c_str()),
+                                    switchOffPayload_.length(), true)) {
+                stats.publishCount++;
+            } else {
+                stats.publishErrors++;
+                DLOG_W(LOG_MQTT, "Switch-off message to '%s' refused by the client",
+                       switchOffTopic_.c_str());
+            }
+        }
         disconnect();
     } else if (state == MQTTState::Connected) {
         // The broker dropped the link and loop() has not run since: the state
