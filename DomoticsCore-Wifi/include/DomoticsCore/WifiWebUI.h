@@ -17,7 +17,14 @@ class WifiWebUI : public CachingWebUIProvider {
     std::function<void(const Components::WifiConfig&)> onConfigChanged; // unified callback for config persistence
     // Pending AP SSID typed while AP is disabled (applied on next enable)
     String pendingApSsid;
-    
+    // A network name or password sent alone was refused: the client is a page
+    // opened before #465 (or a script like it), which sends a save one field
+    // a request, the name and password first, the ticks last. The fields it
+    // sends next belong to that refused save and are refused with it, so its
+    // ticks never close the AP or turn the station on without the network
+    // they went with. A whole save ("save" request) ends it; so does a restart.
+    bool splitSaveRefused = false;
+
     // ============================================================================
     // State tracking using LazyState helper for timing-independent initialization
     // ============================================================================
@@ -161,6 +168,7 @@ public:
 
         CardSave save;
         if (field == "save") {
+            splitSaveRefused = false;
             // One Save of the card (withSaveTogether()): a JSON object of the
             // fields it changed, taken together or refused together.
             JsonDocument doc;
@@ -172,11 +180,15 @@ public:
                     return "{\"success\":false,\"error\":\"Unknown field\"}";
                 }
             }
-        } else if (field == "ssid" || field == "sta_password") {
+        } else if (field == "ssid" || field == "sta_password" || splitSaveRefused) {
             // The network's name or password alone is half a save: a page
             // opened before #465, or a script, sends the other half as
             // another request. Refused, so nothing of it is tried nor stored;
-            // a network is saved whole, in one "save" request.
+            // a network is saved whole, in one "save" request. The fields
+            // such a client sends after it are the rest of that save: its
+            // ticks, refused too (splitSaveRefused).
+            if (!save.take(field, value)) return "{\"success\":false,\"error\":\"Unknown field\"}";
+            splitSaveRefused = true;
             DLOG_W(LOG_WIFI_WEBUI, "'%s' sent alone refused: the network is saved in one save", field.c_str());
             staSettingsState.reset();
             return String("{\"success\":false,\"error\":\"The network name and password are saved together: reload the page\",\"field\":\"") +

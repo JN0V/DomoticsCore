@@ -272,10 +272,61 @@ void test_a_name_or_password_sent_alone_is_refused(void) {
     TEST_ASSERT_EQUAL_STRING("Home", wifiPtr->getConfiguredSSID().c_str());
     TEST_ASSERT_EQUAL_STRING("home-pass", wifiPtr->getConfig().password.c_str());
 
-    // A tick alone is still a save of that tick, as an API script sends it.
+}
+
+// The rest of that half save: the ticks such a client sends after its name
+// and password are refused with them, so they never close the AP nor turn
+// the station on without the network they went with. A whole save ends it.
+void test_the_ticks_after_a_name_sent_alone_are_refused_until_a_whole_save(void) {
+    buildDevice();
+    TEST_ASSERT_TRUE(accepted(save("{\"ap_enabled\":true}")));
+    runFor(200);
+    TEST_ASSERT_TRUE(wifiPtr->isAPEnabled());
+    TEST_ASSERT_TRUE(wifiPtr->isWifiEnabled());
+    saves.clear();
+
+    post("ssid", "Cafe");
+    runFor(400);
+    post("sta_password", "cafe-pass");
+    runFor(400);
+    String connect = post("wifi_enabled", "false");
+    runFor(400);
+    String ap = post("ap_enabled", "false");
+    runFor(400);
+    String delay = post("rescue_delay", "0");
+    runFor(2000);
+
+    TEST_ASSERT_TRUE_MESSAGE(connect.indexOf("\"success\":false") >= 0, connect.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(connect.indexOf("\"field\":\"wifi_enabled\"") >= 0, connect.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(connect.indexOf("reload the page") >= 0, connect.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(ap.indexOf("\"success\":false") >= 0, ap.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(ap.indexOf("\"field\":\"ap_enabled\"") >= 0, ap.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(delay.indexOf("\"success\":false") >= 0, delay.c_str());
+    TEST_ASSERT_TRUE(wifiPtr->isAPEnabled());
+    TEST_ASSERT_TRUE(wifiPtr->isWifiEnabled());
+    TEST_ASSERT_TRUE(saves.empty());
+    // An unknown field stays unknown.
+    TEST_ASSERT_TRUE(post("nonsense", "1").indexOf("Unknown field") >= 0);
+
+    // A whole save, from a reloaded page: taken, and a tick alone after it is
+    // a save of that tick again, as an API script sends it.
+    TEST_ASSERT_TRUE(accepted(save("{\"ssid\":\"Home\"}")));
+    runFor(200);
     TEST_ASSERT_TRUE(accepted(post("wifi_enabled", "false")));
     runFor(200);
     TEST_ASSERT_FALSE(wifiPtr->isWifiEnabled());
+}
+
+// With no half save before it, a tick alone is a save of that tick, as an
+// API script sends it, as before #465.
+void test_a_tick_alone_is_taken(void) {
+    buildDevice();
+    TEST_ASSERT_TRUE(accepted(post("wifi_enabled", "false")));
+    runFor(200);
+    TEST_ASSERT_FALSE(wifiPtr->isWifiEnabled());
+    TEST_ASSERT_TRUE(accepted(post("ap_enabled", "true")));
+    runFor(200);
+    TEST_ASSERT_TRUE(wifiPtr->isAPEnabled());
 }
 
 int main(int, char**) {
@@ -290,5 +341,7 @@ int main(int, char**) {
     RUN_TEST(test_the_save_is_stored_at_the_next_loop);
     RUN_TEST(test_a_malformed_save_is_refused);
     RUN_TEST(test_a_name_or_password_sent_alone_is_refused);
+    RUN_TEST(test_the_ticks_after_a_name_sent_alone_are_refused_until_a_whole_save);
+    RUN_TEST(test_a_tick_alone_is_taken);
     return UNITY_END();
 }

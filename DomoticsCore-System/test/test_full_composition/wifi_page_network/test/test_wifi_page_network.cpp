@@ -833,6 +833,89 @@ void test_a_name_or_password_sent_alone_is_refused_and_the_device_stays_on_its_n
     TEST_ASSERT_EQUAL_STRING("Home", d.cardSays("ssid").c_str());
 }
 
+// ---------------------------------------------------------------------------
+// A page opened before the update (#465): it sends a save one field a
+// request, text first, ticks last, 400 ms apart. Its name and password are
+// refused; the ticks of that same save must not be taken without them.
+// ---------------------------------------------------------------------------
+
+/// The device can be reached: its access point up, or its station on a network.
+bool reachable(Device& d) {
+    const auto& s = HAL::WiFiImpl::stubWifiState();
+    const bool apUp = s.apActive && d.sys.getWiFi()->isAPEnabled() &&
+                      (s.mode == HAL::WiFiHAL::Mode::AccessPoint || s.mode == HAL::WiFiHAL::Mode::StationAndAP);
+    return apUp || (HAL::WiFiImpl::stubbedConnected && d.sys.getWiFi()->isSTAConnected());
+}
+
+/// Cafe with cafe-pass, Connect ticked and the AP unticked, sent as a page
+/// opened before the update sends them; the device's answers, in order.
+std::vector<String> saveFromAnOldPage(Device& d) {
+    const char* const fields[][2] = {{"ssid", "Cafe"}, {"sta_password", "cafe-pass"},
+                                     {"wifi_enabled", "true"}, {"ap_enabled", "false"}};
+    std::vector<String> answers;
+    for (const auto& f : fields) {
+        answers.push_back(d.postFor(f[0], f[1]));
+        for (int i = 0; i < 4; ++i) d.step();
+    }
+    return answers;
+}
+
+/// The old page's save left the device reachable now and after a restart;
+/// every part of it refused, with a message naming its field.
+void assertOldPageSaveRefusedAndReachable(Device& first, const SystemConfig& fw) {
+    const std::vector<String> answers = saveFromAnOldPage(first);
+    const char* const names[] = {"ssid", "sta_password", "wifi_enabled", "ap_enabled"};
+    for (size_t i = 0; i < answers.size(); ++i) {
+        TEST_ASSERT_TRUE_MESSAGE(strstr(answers[i].c_str(), "\"success\":false") != nullptr, answers[i].c_str());
+        TEST_ASSERT_TRUE_MESSAGE(strstr(answers[i].c_str(), "reload the page") != nullptr, answers[i].c_str());
+        const String named = String("\"field\":\"") + names[i] + "\"";
+        TEST_ASSERT_TRUE_MESSAGE(strstr(answers[i].c_str(), named.c_str()) != nullptr, answers[i].c_str());
+    }
+    first.run(60);
+    TEST_ASSERT_TRUE_MESSAGE(reachable(first), "after the old page's save the device cannot be reached");
+    TEST_ASSERT_TRUE_MESSAGE(first.sys.getWiFi()->isAPEnabled(), "the old page's save closed the access point");
+
+    Device& d = boot(fw);
+    d.run(60);
+    TEST_ASSERT_TRUE_MESSAGE(reachable(d), "after a restart the device cannot be reached");
+}
+
+// No network stored, the access point on.
+// Given a device with no network and its access point on,
+// When a page opened before the update saves Cafe with cafe-pass, Connect
+//      ticked and the access point unticked, one request each,
+// Then each request is refused, and after the last one, and after a
+//      restart, the device can still be reached through its access point.
+void test_an_old_page_s_save_leaves_a_device_with_no_network_reachable() {
+    HAL::WiFiImpl::setStartAPResultForTest(true);
+    HAL::WiFiImpl::setConnectedForTest(false);
+    Device& first = boot(firmware("", ""));
+    first.run(3);
+    TEST_ASSERT_TRUE_MESSAGE(reachable(first), "the fixture: the device's access point is not up");
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("", first.sys.getWiFi()->getConfiguredSSID().c_str(),
+                                     "the fixture: the device holds a network");
+    assertOldPageSaveRefusedAndReachable(first, firmware("", ""));
+}
+
+// An unreachable network Old stored, the station off, the access point on.
+// Given a device that holds Old with the station off and its access point on,
+// When a page opened before the update sends the same four requests,
+// Then each is refused, and after the last one, and after a restart, the
+//      device can still be reached through its access point.
+void test_an_old_page_s_save_leaves_a_device_with_a_network_off_reachable() {
+    HAL::WiFiImpl::setStartAPResultForTest(true);
+    HAL::WiFiImpl::setConnectedForTest(false);
+    Device& first = boot(firmware("", ""));
+    first.run(3);
+    TEST_ASSERT_TRUE_MESSAGE(succeeded(first.saveFor("Old", "old-pass", 0)), "the fixture: the save of Old was refused");
+    first.run(5);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("Old", first.sys.getWiFi()->getConfiguredSSID().c_str(), "the fixture");
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("false", first.cardSays("wifi_enabled").c_str(),
+                                     "the fixture: the station is on");
+    TEST_ASSERT_TRUE_MESSAGE(reachable(first), "the fixture: the device's access point is not up");
+    assertOldPageSaveRefusedAndReachable(first, firmware("", ""));
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_a_joined_network_wins_at_every_reboot_and_over_a_new_firmware_network);
@@ -853,5 +936,7 @@ int main(int, char**) {
     RUN_TEST(test_a_tick_in_the_same_save_as_the_network_is_taken);
     RUN_TEST(test_a_save_with_no_password_typed_keeps_it_for_the_same_name_only);
     RUN_TEST(test_a_name_or_password_sent_alone_is_refused_and_the_device_stays_on_its_network);
+    RUN_TEST(test_an_old_page_s_save_leaves_a_device_with_no_network_reachable);
+    RUN_TEST(test_an_old_page_s_save_leaves_a_device_with_a_network_off_reachable);
     return UNITY_END();
 }
