@@ -5,6 +5,10 @@
  * Requests go through the mock server's dispatch(): an exact route for the uri
  * and method first, then the handlers. The library walks one list in insertion
  * order instead, which is why the handler also declines a path a route serves.
+ *
+ * Also the routes that act (issue #181): a switch pressed on the page and a
+ * component turned off both ask for the login, and a live update reaches the
+ * event stream whole.
  */
 
 #include <unity.h>
@@ -19,10 +23,22 @@ namespace {
 
 class DeclaringProvider : public CachingWebUIProvider {
 public:
+    // What a pressed switch handed the provider.
+    int actions = 0;
+    String lastContext;
+    String lastField;
+    String lastValue;
+
     String getWebUIName() const override { return "Declaring"; }
     String getWebUIVersion() const override { return "1.0.0"; }
-    String handleWebUIRequest(const String&, const String&, const String&,
-                              const std::map<String, String>&) override {
+    String handleWebUIRequest(const String& contextId, const String&, const String&,
+                              const std::map<String, String>& params) override {
+        ++actions;
+        lastContext = contextId;
+        auto field = params.find("field");
+        auto value = params.find("value");
+        lastField = field != params.end() ? field->second : String("");
+        lastValue = value != params.end() ? value->second : String("");
         return "{\"success\":true}";
     }
     String getWebUIData(const String& contextId) override {
@@ -64,10 +80,91 @@ struct Fixture {
     }
 };
 
+// This boot's page token, read as the page does; with login on, the page sends it too.
+String pageToken(bool withLogin) {
+    AsyncWebServerRequest request;
+    if (withLogin) request.setCredentials("admin", "secret");
+    RecordedRoute* route = AsyncWebServer::last()->findRoute("/api/ui/token");
+    TEST_ASSERT_NOT_NULL(route);
+    route->handler(&request);
+    TEST_ASSERT_EQUAL_INT(200, request.sentCode);
+    JsonDocument doc;
+    TEST_ASSERT_FALSE(deserializeJson(doc, request.sentBody));
+    const String token = doc["token"] | "";
+    TEST_ASSERT_EQUAL_INT(16, (int)token.length());
+    return token;
+}
+
+// A switch pressed on the page: the right token, the alpha context's "power" set to "on".
+void pressSwitch(Fixture& f, AsyncWebServerRequest& request, const String& token) {
+    request.addHeader("X-DC-Token", token);
+    request.addParam("contextId", "alpha");
+    request.addParam("field", "power");
+    request.addParam("value", "on");
+    TEST_ASSERT_TRUE(f.get(request, "/api/ui/action", HTTP_POST));
+}
+
+class CountedComponent : public IComponent {
+public:
+    int shutdowns = 0;
+    ComponentStatus begin() override { return ComponentStatus::Success; }
+    void loop() override {}
+    ComponentStatus shutdown() override { ++shutdowns; return ComponentStatus::Success; }
+};
+
+// The Declaring entry's "enabled" in GET /api/components, read with the login.
+bool listedEnabled(Fixture& f) {
+    AsyncWebServerRequest request;
+    request.setCredentials("admin", "secret");
+    TEST_ASSERT_TRUE(f.get(request, "/api/components"));
+    TEST_ASSERT_EQUAL_INT(200, request.sentCode);
+    JsonDocument doc;
+    deserializeJson(doc, request.sentBody);
+    for (JsonObject c : doc["components"].as<JsonArray>()) {
+        if (strcmp(c["name"] | "", "Declaring") == 0) return c["enabled"] | false;
+    }
+    TEST_FAIL_MESSAGE("Declaring is not listed");
+    return false;
+}
+
+// A provider whose live text holds quotes, an accent and a line break.
+const char* const kAwkwardText = "He said \"hi\" \xC3\xA0 caf\xC3\xA9\nsecond line";
+
+class TextProvider : public CachingWebUIProvider {
+public:
+    String getWebUIName() const override { return "Text"; }
+    String getWebUIVersion() const override { return "1.0.0"; }
+    String handleWebUIRequest(const String&, const String&, const String&,
+                              const std::map<String, String>&) override {
+        return "{\"success\":true}";
+    }
+    String getWebUIData(const String& contextId) override {
+        if (contextId != "text_ctx") return "{}";
+        JsonDocument doc;
+        doc["text"] = kAwkwardText;
+        String json;
+        serializeJson(doc, json);
+        return json;
+    }
+
+protected:
+    void buildContexts(std::vector<WebUIContext>& contexts) override {
+        contexts.push_back(WebUIContext::dashboard("text_ctx", "Text").withRealTime(1000));
+    }
+};
+
+AsyncEventSource* eventStream() {
+    AsyncEventSource* sse = nullptr;
+    for (auto* h : AsyncWebServer::last()->handlers) {
+        if (auto* s = dynamic_cast<AsyncEventSource*>(h)) sse = s;
+    }
+    return sse;
+}
+
 }  // namespace
 
 void setUp() { HAL::setCanOpenServerForTest(true); }
-void tearDown() {}
+void tearDown() { HAL::Platform::resetMillisForTest(); }
 
 void test_a_declared_path_answers_with_its_context_data() {
     Fixture f;
@@ -194,6 +291,76 @@ void test_the_context_stream_equals_the_serializer_output_at_any_chunk_size() {
     }
 }
 
+// Login on, the right page token, no login: refused, and the provider hears nothing.
+void test_pressing_a_switch_without_login_is_refused() {
+    Fixture f(true);
+    const String token = pageToken(true);
+    AsyncWebServerRequest request;
+    pressSwitch(f, request, token);
+    TEST_ASSERT_EQUAL_INT(401, request.sentCode);
+    TEST_ASSERT_TRUE(request.authenticationRequested);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(0, f.provider.actions, "the provider received the action");
+}
+
+// The same request with the right login: 200, and the provider gets the value once.
+void test_pressing_a_switch_with_login_reaches_the_provider_once() {
+    Fixture f(true);
+    const String token = pageToken(true);
+    AsyncWebServerRequest request;
+    request.setCredentials("admin", "secret");
+    pressSwitch(f, request, token);
+    TEST_ASSERT_EQUAL_INT(200, request.sentCode);
+    TEST_ASSERT_EQUAL_INT(1, f.provider.actions);
+    TEST_ASSERT_EQUAL_STRING("alpha", f.provider.lastContext.c_str());
+    TEST_ASSERT_EQUAL_STRING("power", f.provider.lastField.c_str());
+    TEST_ASSERT_EQUAL_STRING("on", f.provider.lastValue.c_str());
+}
+
+// Login on, the right page token, no login: refused, and the component stays on past the loop.
+void test_turning_a_component_off_without_login_is_refused() {
+    Fixture f(true);
+    CountedComponent component;
+    f.webui.unregisterProvider(&f.provider);
+    f.webui.registerProviderWithComponent(&f.provider, &component);
+    const String token = pageToken(true);
+
+    AsyncWebServerRequest request;
+    request.addHeader("X-DC-Token", token);
+    request.addParam("name", "Declaring", true);
+    request.addParam("enabled", "false", true);
+    TEST_ASSERT_TRUE(f.get(request, "/api/components/enable", HTTP_POST));
+    TEST_ASSERT_EQUAL_INT(401, request.sentCode);
+    TEST_ASSERT_TRUE(request.authenticationRequested);
+
+    f.webui.loop();
+    TEST_ASSERT_EQUAL_INT_MESSAGE(0, component.shutdowns, "the component was shut down");
+    TEST_ASSERT_TRUE_MESSAGE(listedEnabled(f), "the component is listed off");
+}
+
+// A browser on the event stream gets one event, valid JSON, the provider's text unchanged.
+void test_a_live_update_arrives_whole() {
+    HAL::Platform::setMillisForTest(100000);   // past the first broadcast interval
+    WebUIComponent webui;
+    webui.begin();
+    TextProvider provider;
+    webui.registerProvider(&provider);
+    AsyncEventSource* sse = eventStream();
+    TEST_ASSERT_NOT_NULL_MESSAGE(sse, "no event stream: the WebUI did not enable SSE");
+    TEST_ASSERT_EQUAL_STRING("/api/ui/events", sse->uri().c_str());
+
+    sse->connectClient();
+    webui.loop();
+
+    TEST_ASSERT_EQUAL_INT(1, (int)sse->events.size());
+    const RecordedEvent& event = sse->events[0];
+    TEST_ASSERT_EQUAL_STRING("message", event.eventName.c_str());
+    JsonDocument doc;
+    const DeserializationError err = deserializeJson(doc, event.message);
+    TEST_ASSERT_FALSE_MESSAGE(err, event.message.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(doc["contexts"]["text_ctx"]["text"].is<const char*>(), event.message.c_str());
+    TEST_ASSERT_EQUAL_STRING(kAwkwardText, doc["contexts"]["text_ctx"]["text"].as<const char*>());
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_a_declared_path_answers_with_its_context_data);
@@ -207,5 +374,9 @@ int main(int, char**) {
     RUN_TEST(test_a_provider_gone_since_can_handle_answers_404);
     RUN_TEST(test_the_context_endpoint_sends_no_presentation);
     RUN_TEST(test_the_context_stream_equals_the_serializer_output_at_any_chunk_size);
+    RUN_TEST(test_pressing_a_switch_without_login_is_refused);
+    RUN_TEST(test_pressing_a_switch_with_login_reaches_the_provider_once);
+    RUN_TEST(test_turning_a_component_off_without_login_is_refused);
+    RUN_TEST(test_a_live_update_arrives_whole);
     return UNITY_END();
 }
