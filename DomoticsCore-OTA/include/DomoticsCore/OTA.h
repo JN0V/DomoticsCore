@@ -162,6 +162,11 @@ private:
     // a check from the update address (no manifest) installs nothing more
     // until then (#436). Not kept across a restart.
     bool installAwaitingReboot = false;
+    // #472: the fingerprint of the firmware installed from the update address
+    // whose record was not kept, while it waits a person's restart. A check
+    // then compares instead of skipping: the same firmware is not written
+    // again, another one is installed. Empty otherwise.
+    String awaitingUnkeptFingerprint;
     // #454: the firmware this boot runs, as the last install recorded it in
     // non-volatile storage: the address it came from (empty for an upload)
     // and a fingerprint of its bytes. Read once per boot, at the first need;

@@ -18,6 +18,11 @@
  * network stack's context, where yield() panics: there the write returns
  * false as before #472. An upload's record is empty, and no record already
  * means no check skips, so nothing is lost by it.
+ *
+ * A mounted file area with no room left (full) kept the address and lost the
+ * fingerprint, and the write said kept. The file is read back after it is
+ * closed: a record not whole is removed and the write returns false
+ * (InstallRecord_Text.h).
  */
 
 #if DOMOTICS_PLATFORM_ESP8266
@@ -26,6 +31,7 @@
 #include <LittleFS.h>
 #include <flash_hal.h>
 #include <coredecls.h>  // can_yield()
+#include "InstallRecord_Text.h"
 
 namespace DomoticsCore {
 namespace HAL {
@@ -73,10 +79,9 @@ inline bool read(String& url, String& fingerprint) {
     if (!mountNoFormat() || !LittleFS.exists(kPath)) return false;
     File file = LittleFS.open(kPath, "r");
     if (!file) return false;
-    url = file.readStringUntil('\n');
-    fingerprint = file.readStringUntil('\n');
+    const String text = file.readString();
     file.close();
-    return true;
+    return parseRecordText(text, url, fingerprint);
 }
 
 inline bool write(const String& url, const String& fingerprint) {
@@ -86,13 +91,26 @@ inline bool write(const String& url, const String& fingerprint) {
             return false;
         }
     }
+    const String text = recordText(url, fingerprint);
     File file = LittleFS.open(kPath, "w");
-    if (!file) return false;
-    file.print(url);
-    file.print('\n');
-    file.print(fingerprint);
-    file.print('\n');
-    file.close();
+    if (!file) {
+        LittleFS.remove(kPath);  // a record of an earlier firmware is stale now
+        return false;
+    }
+    const size_t written = file.print(text);
+    file.close();  // LittleFS writes the file's last block here, or fails silently
+    String back;
+    if (written == text.length()) {
+        File check = LittleFS.open(kPath, "r");
+        if (check) {
+            back = check.readString();
+            check.close();
+        }
+    }
+    if (!recordTextKept(back, url, fingerprint)) {
+        LittleFS.remove(kPath);  // never a record cut short, read as one later
+        return false;
+    }
     return true;
 }
 

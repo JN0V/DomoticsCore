@@ -17,7 +17,8 @@
  *
  * - ESP32: NVS, namespace `dc_ota`
  * - ESP8266: `/dc_ota_installed.txt` on LittleFS; a file area never formatted
- *   (all erased) is formatted, one holding anything else is left as it is
+ *   (all erased) is formatted, one holding anything else is left as it is;
+ *   a record cut short (a full file area) is not kept (InstallRecord_Text.h)
  * - Other: in memory, with hooks for the native tests
  */
 

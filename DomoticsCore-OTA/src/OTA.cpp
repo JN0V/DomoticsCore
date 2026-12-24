@@ -129,6 +129,7 @@ ComponentStatus OTAComponent::begin() {
     pendingUrl.clear();
     pendingUrlSha256.clear();
     installAwaitingReboot = false;
+    awaitingUnkeptFingerprint.clear();
     uploadSession = UploadSession{};
     progress = 0.0f;
     downloadedBytes = 0;
@@ -277,6 +278,7 @@ bool OTAComponent::beginUpload(size_t expectedSize, const String& expectedSha256
     }
     // The update opened rewrites whatever a previous install staged.
     installAwaitingReboot = false;
+    awaitingUnkeptFingerprint.clear();
 
     // A previous session may have been abandoned without finishing its digest.
     uploadSha.abort();
@@ -548,10 +550,34 @@ bool OTAComponent::performCheck(bool force) {
     // the page's "Check for Updates" and POST /api/ota/check ask with force,
     // and with no manifest there is no version force could override. An
     // upload, or an install from an address a person gives, still installs.
+    //
+    // #472: an install from the update address whose record was not kept
+    // waits a restart too, but that is the device's own doing, not a
+    // person's choice: the address may serve another firmware meanwhile.
+    // Such a check, forced or not, downloads without writing and compares;
+    // only a firmware other than the one waiting is installed.
     if (config.manifestUrl.isEmpty() && installAwaitingReboot) {
-        DLOG_I(LOG_OTA, "Check skipped: installed firmware waits a manual reboot");
+        if (awaitingUnkeptFingerprint.isEmpty() || config.updateUrl.isEmpty()) {
+            DLOG_I(LOG_OTA, "Check skipped: installed firmware waits a manual reboot");
+            scheduleNextCheck();
+            return true;
+        }
+        transition(State::Checking, "Checking for updates");
+        String served;
+        if (!fingerprintFromUrl(config.updateUrl, served)) {
+            scheduleNextCheck();
+            return false;
+        }
+        if (served == awaitingUnkeptFingerprint) {
+            DLOG_I(LOG_OTA, "Check: the update address serves the firmware waiting a reboot");
+            transition(State::Idle, "No update needed");
+            lastResult = kAppliedRecordNotKept;  // still the restart to ask for
+            scheduleNextCheck();
+            return true;
+        }
+        const bool ok = installFromUrl(config.updateUrl, String(""), force || config.allowDowngrades);
         scheduleNextCheck();
-        return true;
+        return ok;
     }
 
     transition(State::Checking, "Checking for updates");
@@ -713,6 +739,7 @@ bool OTAComponent::installFromUrl(const String& url, const String& expectedSha25
     // by hand, downloads and installs again. Only a check skips while the
     // flag is set, so this runs for a person's install alone.
     installAwaitingReboot = false;
+    awaitingUnkeptFingerprint.clear();
     if (!downloader) {
         lastError = "No downloader set";
         transition(State::Error, lastError);
@@ -868,6 +895,7 @@ bool OTAComponent::installFromUrl(const String& url, const String& expectedSha25
     if (config.autoReboot && !restartBySelf) {
         DLOG_W(LOG_OTA, "Restart left to a person: the install record was not kept, a restart by itself would install the same firmware at every check");
         finalizeUpdateOperation("download", false, kAppliedRecordNotKept);
+        awaitingUnkeptFingerprint = fingerprint.toString();
     } else {
         finalizeUpdateOperation("download", restartBySelf);
     }
