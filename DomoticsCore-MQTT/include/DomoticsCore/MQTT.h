@@ -115,7 +115,11 @@ struct MQTTConfig {
     uint32_t maxReconnectDelay = 30000;     ///< Maximum reconnection delay (ms)
     
     // Publishing
-    uint16_t maxQueueSize = 100;            ///< Max queued messages when offline (0 = unlimited). Tumbling window.
+    /// Max queued messages (0 = no count limit; the platform's byte budget still
+    /// applies). Full while the link is down, the oldest messages published
+    /// while it was down give way to the newest; messages published with the
+    /// link up never do, and a queue full of those refuses the newest.
+    uint16_t maxQueueSize = 100;
     uint8_t publishRateLimit = 10;          ///< Max messages per second (0 = unlimited). Tumbling 1s window.
 
     // Subscriptions
@@ -290,7 +294,10 @@ public:
      * @param payload Message payload
      * @param qos Quality of Service level (0, 1, 2)
      * @param retain Retain message flag
-     * @return true if published or queued. False when refused: a full queue,
+     * @return true if published or queued, including when a full queue made
+     *         room by letting go of older messages published while the link
+     *         was down (each counted in publishErrors and named in a warning).
+     *         False when refused: a full queue with no such message to let go,
      *         a packet over the client buffer, or MQTT switched off
      *         (config.enabled false) with no live session, when nothing is
      *         queued so that nothing stale leaves at switch-on.
@@ -471,6 +478,7 @@ private:
         String payload;
         uint8_t qos;
         bool retain;
+        bool offline;  ///< Published while the link was down: may give way to a newer message
     };
     std::vector<QueuedMessage> messageQueue;
     size_t queuedBytes = 0;  // what messageQueue holds, against HAL::MQTT::kQueueByteBudget
@@ -506,6 +514,17 @@ private:
      * on the wire yet, and counting here would count the message twice.
      */
     bool enqueueMessage(const String& topic, const String& payload, uint8_t qos, bool retain);
+    /**
+     * @brief Let the oldest messages published while the link was down go, as
+     *        few as needed for this one to fit in the count and the byte budget.
+     *
+     * Each one let go is counted in publishErrors and named in a warning.
+     * Removes nothing, and answers false, when not enough of them can go, or
+     * when the message could never be sent (over the byte budget, or over the
+     * client buffer of MQTT_MAX_PACKET_SIZE). Messages published with the link
+     * up never give way.
+     */
+    bool makeRoomFor(const String& topic, const String& payload, size_t cost);
     /** @brief Hands one message to the client and counts it; the caller has checked the socket. */
     bool writeNow(const String& topic, const String& payload, bool retain);
     /** @brief The packet PubSubClient builds: 5-byte header, 2-byte topic length, topic, payload. */

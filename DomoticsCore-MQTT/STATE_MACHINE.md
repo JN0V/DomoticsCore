@@ -167,11 +167,16 @@ if (now - lastConnectAttempt >= currentReconnectDelay) {
 ### When Disconnected/Connecting/Error
 
 **Publish Request:**
-1. Check if queue is full (`messageQueue.size() >= maxQueueSize`)
+1. Check if queue is full (`messageQueue.size() >= maxQueueSize`, or the byte budget passed)
 2. If space available:
-   - Add message to queue
+   - Add message to queue, marked as published while the link was down
    - Return `true` (queued)
 3. If queue full:
+   - The oldest messages published while the link was down give way, as few
+     as needed; each increments `stats.publishErrors` and is named in a warning
+   - Return `true` (queued)
+4. If that cannot make room (only messages published with the link up wait,
+   or the message could never be sent):
    - Increment `stats.publishErrors`
    - Return `false` (dropped)
 
