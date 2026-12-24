@@ -52,6 +52,92 @@ class CheckVersions(unittest.TestCase):
         self.check("properties-vs-root", props_v="1.0.0")
 
 
+class BrokenLibraryJson(unittest.TestCase):
+    """A library.json that cannot be read is a named Constitution XV error (#255)."""
+
+    def run_broken(self, rel, write, **kw):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            make_tree(root, **kw)
+            target = root / rel
+            if target.exists():
+                target.unlink()
+            write(target)
+            return root, run(d)
+
+    def assert_named(self, r, rel):
+        out = r.stdout + r.stderr
+        self.assertEqual(r.returncode, 1, out)
+        self.assertNotIn("Traceback", out)
+        lines = [l for l in r.stdout.splitlines() if "Constitution XV" in l and rel in l]
+        self.assertEqual(len(lines), 1, out)
+
+    def test_component_invalid_json(self):
+        rel = "DomoticsCore-X/library.json"
+        _, r = self.run_broken(rel, lambda p: p.write_text('{ "name": \n'))
+        self.assert_named(r, rel)
+        self.assertIn("not valid JSON", r.stdout)
+
+    def test_root_not_an_object(self):
+        _, r = self.run_broken("library.json", lambda p: p.write_text("[]"))
+        self.assert_named(r, "library.json")
+        self.assertIn("does not hold a JSON object", r.stdout)
+
+    def test_root_not_an_object_with_tag(self):
+        with tempfile.TemporaryDirectory() as d:
+            make_tree(Path(d))
+            (Path(d) / "library.json").write_text("[]")
+            r = run(d, "--check-tag", "--tag", "v1.2.0")
+        self.assert_named(r, "library.json")
+
+    def test_component_not_an_object(self):
+        rel = "DomoticsCore-X/library.json"
+        _, r = self.run_broken(rel, lambda p: p.write_text('"1.1.0"'))
+        self.assert_named(r, rel)
+
+    def test_component_is_a_folder(self):
+        rel = "DomoticsCore-X/library.json"
+        _, r = self.run_broken(rel, lambda p: p.mkdir())
+        self.assert_named(r, rel)
+        self.assertIn("cannot be read", r.stdout)
+
+    def test_root_is_a_folder(self):
+        _, r = self.run_broken("library.json", lambda p: p.mkdir())
+        self.assert_named(r, "library.json")
+
+    def test_component_not_utf8(self):
+        rel = "DomoticsCore-X/library.json"
+        _, r = self.run_broken(rel, lambda p: p.write_bytes(b'{"name": "X\xff\xfe", "version": "1.1.0"}'))
+        self.assert_named(r, rel)
+        self.assertIn("not UTF-8", r.stdout)
+
+    def test_root_not_utf8(self):
+        _, r = self.run_broken("library.json", lambda p: p.write_bytes(b'\xff\xfe{}'))
+        self.assert_named(r, "library.json")
+
+    def test_others_still_checked(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            make_tree(root)
+            broken = root / "DomoticsCore-A"
+            broken.mkdir()
+            (broken / "library.json").write_text('{ "name": ')
+            wrong = root / "DomoticsCore-Z"
+            (wrong / "src").mkdir(parents=True)
+            (wrong / "library.json").write_text(json.dumps({"name": "Z", "version": "1.1.0"}))
+            (wrong / "src" / "z.cpp").write_text('void g(){ metadata.version = "1.0.0"; }\n')
+            r = run(d)
+        self.assert_named(r, "DomoticsCore-A/library.json")
+        self.assertIn("Constitution XV [component-metadata]: Z: version mismatch", r.stdout)
+
+    def test_valid_files_pass(self):
+        with tempfile.TemporaryDirectory() as d:
+            make_tree(Path(d))
+            r = run(d)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("All version checks passed.", r.stdout)
+
+
 def make_copy(root, props_v="1.2.0"):
     """The Arduino copy's layout: library.properties, src/DomoticsCore.h, no library.json."""
     (root / "library.properties").write_text(f"name=DomoticsCore\nversion={props_v}\n")

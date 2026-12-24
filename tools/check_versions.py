@@ -30,6 +30,7 @@ RULE_COMPONENT = "Constitution XV [component-metadata]"
 RULE_TAG = "Constitution XV [root-tag]"
 RULE_ROOT = "Constitution XV [root-vs-components]"
 RULE_PROPS = "Constitution XV [properties-vs-root]"
+RULE_MANIFEST = "Constitution XV [library-json]"
 
 
 def parse_args() -> argparse.Namespace:
@@ -66,8 +67,34 @@ def parse_semver(version: str) -> Tuple[int, int, int]:
     return int(match.group(1)), int(match.group(2)), int(match.group(3))
 
 
-def load_json(path: Path) -> dict:
-    return json.loads(path.read_text(encoding="utf-8"))
+def load_json(path: Path, root: Path, errors: list) -> Optional[dict]:
+    """The JSON object of a library.json, or None when it cannot be read.
+
+    A file that cannot be read, is not UTF-8, is not valid JSON or does not
+    hold an object is reported once in 'errors', naming the file; every
+    check that reads it then skips it.
+    """
+    try:
+        shown = path.relative_to(root)
+    except ValueError:
+        shown = path
+    problem = None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except UnicodeDecodeError as e:
+        problem = f"is not UTF-8 text ({e.reason} at byte {e.start})"
+    except json.JSONDecodeError as e:
+        problem = f"is not valid JSON: {e}"
+    except OSError as e:
+        problem = f"cannot be read: {e.strerror or e}"
+    else:
+        if isinstance(data, dict):
+            return data
+        problem = f"does not hold a JSON object (found {type(data).__name__})"
+    msg = f"{RULE_MANIFEST}: {shown} {problem}"
+    if msg not in errors:
+        errors.append(msg)
+    return None
 
 
 def iter_source_files(component_dir: Path) -> Iterable[Path]:
@@ -122,7 +149,10 @@ def check_component_versions(root: Path, verbose: bool = False) -> Tuple[bool, l
     ok = True
 
     for lib_json in sorted(root.glob("DomoticsCore-*/library.json")):
-        data = load_json(lib_json)
+        data = load_json(lib_json, root, errors)
+        if data is None:
+            ok = False
+            continue
         name = data.get("name") or lib_json.parent.name
         json_version = data.get("version")
 
@@ -208,11 +238,13 @@ def check_root_against_tag(root: Path, args: argparse.Namespace, errors: list) -
     tag_version = m.group(1)
 
     root_lib = root / "library.json"
-    if not root_lib.is_file():
+    if not root_lib.exists():
         errors.append(f"{RULE_TAG}: Root library.json not found for tag check")
         return False
 
-    data = load_json(root_lib)
+    data = load_json(root_lib, root, errors)
+    if data is None:
+        return False
     root_version = data.get("version")
     if not root_version:
         errors.append(f"{RULE_TAG}: Root library.json is missing 'version' field")
@@ -232,11 +264,13 @@ def check_root_vs_components(root: Path, errors: list) -> bool:
     """Ensure root library.json version is >= max DomoticsCore-* component version."""
 
     root_lib = root / "library.json"
-    if not root_lib.is_file():
+    if not root_lib.exists():
         errors.append(f"{RULE_ROOT}: Root library.json not found for root vs components check")
         return False
 
-    data = load_json(root_lib)
+    data = load_json(root_lib, root, errors)
+    if data is None:
+        return False
     root_version = data.get("version")
     if not root_version:
         errors.append(f"{RULE_ROOT}: Root library.json is missing 'version' field")
@@ -252,7 +286,10 @@ def check_root_vs_components(root: Path, errors: list) -> bool:
     max_comp_name = None
 
     for lib_json in sorted(root.glob("DomoticsCore-*/library.json")):
-        comp_data = load_json(lib_json)
+        comp_data = load_json(lib_json, root, errors)
+        if comp_data is None:
+            # Reported once, as the component check read it first.
+            continue
         comp_name = comp_data.get("name") or lib_json.parent.name
         comp_version = comp_data.get("version")
         if not comp_version:
@@ -294,7 +331,7 @@ def is_arduino_copy(root: Path) -> bool:
     """The copy tools/make_arduino_library.py builds: one src/ with the
     umbrella header, library.properties as its only manifest, no library.json."""
     return (
-        not (root / "library.json").is_file()
+        not (root / "library.json").exists()
         and (root / "library.properties").is_file()
         and (root / "src" / "DomoticsCore.h").is_file()
     )
@@ -318,7 +355,13 @@ def check_properties_vs_root(root: Path, errors: list) -> bool:
             return False
         return True
     root_lib = root / "library.json"
-    root_version = load_json(root_lib).get("version") if root_lib.is_file() else None
+    root_version = None
+    if root_lib.exists():
+        data = load_json(root_lib, root, errors)
+        if data is None:
+            # Reported once already; the comparison needs a readable file.
+            return False
+        root_version = data.get("version")
     if found != root_version:
         errors.append(f"{RULE_PROPS}: library.properties version {found or 'none'} does not match root library.json {root_version}")
         return False
