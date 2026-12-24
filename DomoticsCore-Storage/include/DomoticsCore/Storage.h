@@ -241,7 +241,8 @@ public:
             snprintf(ev.key, sizeof(ev.key), "%s", key.c_str());
             emit(StorageEvents::EVENT_CHANGED, ev);
 
-            DLOG_D(LOG_STORAGE, "Stored string '%s' = '%s' (%d bytes)", key.c_str(), value.c_str(), value.length());
+            // The text itself is never logged (it may be a password): key and size only.
+            DLOG_D(LOG_STORAGE, "Stored string '%s' (%u bytes)", key.c_str(), (unsigned)value.length());
             return true;
         }
         return false;
@@ -394,7 +395,8 @@ public:
             entry.size = value.length();
             cache[key] = entry;
         }
-        DLOG_D(LOG_STORAGE, "Retrieved string '%s' = '%s'", key.c_str(), value.c_str());
+        // The text itself is never logged (it may be a password): key and size only.
+        DLOG_D(LOG_STORAGE, "Retrieved string '%s' (%u bytes)", key.c_str(), (unsigned)value.length());
         return value;
     }
     
