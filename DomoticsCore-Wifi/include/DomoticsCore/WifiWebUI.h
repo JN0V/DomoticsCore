@@ -269,6 +269,12 @@ public:
                     DLOG_W(LOG_WIFI_WEBUI, "Invalid rescue AP delay '%s'", value.c_str());
                     return "{\"success\":false,\"error\":\"Invalid delay\"}";
                 }
+                // Never an open network: without an AP password of 8
+                // characters the rescue AP cannot open, so say so here.
+                if (minutes > 0 && wifi->getConfig().apPassword.length() < 8) {
+                    DLOG_W(LOG_WIFI_WEBUI, "Rescue AP delay refused: no AP password of 8 characters or more");
+                    return "{\"success\":false,\"error\":\"The rescue AP cannot open: it needs an AP password of 8 characters or more\"}";
+                }
                 wifi->setRescueAPDelay(minutes * 60000UL);
                 wifi->scheduleConfigSave();
                 return "{\"success\":true}";

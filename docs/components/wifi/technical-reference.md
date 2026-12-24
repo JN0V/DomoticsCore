@@ -313,7 +313,7 @@ For a device whose network is gone for good (renamed, new password, router repla
 - **Left alone**: a permanent AP (`enableAP`), and the low-heap STA fallback. Turning `enableAP` on while the rescue AP is open makes it the permanent one.
 - **ESP8266**: not available. Below 10 KB of free heap the component stops its AP to connect, which a rescue AP cannot survive; the delay is ignored and the settings card does not show it.
 
-`setRescueAPDelay(ms)` and `getRescueAPDelay()` set and read the delay alone, without a mode update. System stores it as `wifi_rescue`.
+`setRescueAPDelay(ms)` and `getRescueAPDelay()` set and read the delay alone, without a mode update. `setAPCredentials(ssid, password)` holds the AP's name and password with the AP left off, without a mode update either. System stores the delay as `wifi_rescue`.
 
 ---
 
@@ -448,7 +448,7 @@ All settings changes go through `handleWebUIRequest()` with `contextId = "wifi_s
 - **wifi_enabled = true**: Validates SSID is not empty, schedules deferred mode update and config save. With no password typed and the SSID unchanged, it calls `setSTAEnabled(true)` and the saved password is kept; otherwise it applies the typed SSID and password (empty: an open network) via `setSTACredentials()`.
 - **wifi_enabled = false**: Disables STA via `setSTAEnabled(false)`; the saved SSID and password are kept.
 - **ap_enabled toggle**: Uses full Get/Override/Set pattern on `WifiConfig`.
-- **rescue_delay**: Minutes, 0 to 1440, set with `setRescueAPDelay()` and saved; anything else is refused with `Invalid delay`.
+- **rescue_delay**: Minutes, 0 to 1440, set with `setRescueAPDelay()` and saved; anything else is refused with `Invalid delay`. A delay above 0 without an AP password of 8 characters or more is refused too, its error saying the rescue AP cannot open and why.
 - **wifi_enabled = true while the rescue AP is open**: the AP stays open and the station tries the settings at once.
 - **ap_ssid change**: Applied immediately if AP is running (Get/Override/Set pattern); stored as `pendingApSsid` if AP is disabled.
 - **scan_networks**: Triggers `startScanAsync()`; answers `Scan already running` when one is in flight, `Scan did not start` when the SDK refused it. The result is read back from the component by `getWebUIData("wifi_scan")`, which answers `No scan yet` until the first scan.

@@ -221,11 +221,19 @@ inline String defaultApSsid(const String& deviceName) {
  */
 inline void loadWifiConfig(Core& core, const SystemConfig& config, Components::WifiComponent* wifi) {
 #if SYSTEM_HAS_STORAGE
-    if (!config.enableStorage || config.wifiSSID.length() > 0 || !wifi) return;
-    
+    if (!config.enableStorage || !wifi) return;
+
     auto* storage = core.getComponent<Components::StorageComponent>("Storage");
     if (!storage) return;
-    
+
+    // The network in the code: its settings stay the code's, but the rescue
+    // delay set from the page is the stored one, as it is without it.
+    if (config.wifiSSID.length() > 0) {
+        const int32_t rescue = storage->getInt("wifi_rescue", (int32_t)wifi->getRescueAPDelay());
+        wifi->setRescueAPDelay(rescue > 0 ? (uint32_t)rescue : 0);
+        return;
+    }
+
     Components::WifiConfig wifiConfig = wifi->getConfig();
     
     wifiConfig.ssid = storage->getString("wifi_ssid", wifiConfig.ssid);

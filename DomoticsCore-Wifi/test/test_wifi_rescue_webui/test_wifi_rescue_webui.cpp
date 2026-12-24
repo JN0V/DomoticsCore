@@ -113,6 +113,31 @@ void test_the_card_sets_the_rescue_delay(void) {
     TEST_ASSERT_TRUE(page.getWebUIData("wifi_status").indexOf("dc-wifi-ap") >= 0);
 }
 
+// Without an AP password, or one under 8 characters, the card refuses a
+// delay, says why, and keeps the delay off; 0 stays accepted.
+void test_the_card_refuses_a_delay_without_a_valid_ap_password(void) {
+    const char* passwords[] = {"", "short12"};
+    for (const char* pw : passwords) {
+        buildDevice(0);
+        wifiPtr->setAPCredentials("Rescue", pw);
+        WifiWebUI page(wifiPtr);
+
+        String r = post(page, "rescue_delay", "5");
+        TEST_ASSERT_TRUE_MESSAGE(r.indexOf("\"success\":false") >= 0, r.c_str());
+        TEST_ASSERT_TRUE_MESSAGE(r.indexOf("8 characters") >= 0, r.c_str());
+        TEST_ASSERT_EQUAL_UINT32(0, wifiPtr->getRescueAPDelay());
+        TEST_ASSERT_TRUE(page.getWebUIData("wifi_settings").indexOf("\"rescue_delay\":0") >= 0);
+
+        r = post(page, "rescue_delay", "0");
+        TEST_ASSERT_TRUE_MESSAGE(r.indexOf("\"success\":true") >= 0, r.c_str());
+
+        runFor(6 * 60000);
+        TEST_ASSERT_FALSE(apUp());
+        tearDown();
+        setUp();
+    }
+}
+
 // With a phone on the rescue AP the automatic attempts wait; the settings
 // it saves are tried at once, beside the AP, which stays up until the
 // station connects.
@@ -214,6 +239,7 @@ void test_the_permanent_ap_takes_the_rescue_ap_over(void) {
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_the_card_sets_the_rescue_delay);
+    RUN_TEST(test_the_card_refuses_a_delay_without_a_valid_ap_password);
     RUN_TEST(test_new_settings_from_a_phone_on_the_rescue_ap);
     RUN_TEST(test_a_phone_left_on_the_rescue_ap_holds_attempts_one_delay_at_most);
     RUN_TEST(test_turning_the_delay_off_closes_the_rescue_ap);

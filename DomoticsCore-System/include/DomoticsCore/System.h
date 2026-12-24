@@ -316,13 +316,15 @@ private:
             if (apSSID.isEmpty()) apSSID = SystemHelpers::defaultApSsid(config.deviceName);
             wifi->enableAP(apSSID, config.wifiAPPassword);
             DLOG_I(LOG_SYSTEM, "✓ WiFi AP mode enabled: %s", apSSID.c_str());
-        } else if (!config.wifiSSID.isEmpty() && config.wifiRescueAPDelay > 0) {
-            // The rescue AP's name and password, held with the AP left off.
-            Components::WifiConfig wc = wifi->getConfig();
-            wc.apSSID = config.wifiAPSSID.isEmpty() ? SystemHelpers::defaultApSsid(config.deviceName)
-                                                    : config.wifiAPSSID;
-            wc.apPassword = config.wifiAPPassword;
-            wifi->setConfig(wc);
+        } else if (!config.wifiSSID.isEmpty() &&
+                   (config.wifiRescueAPDelay > 0 || !config.wifiAPPassword.isEmpty())) {
+            // The rescue AP's name and password, held with the AP left off:
+            // with a password, even at a delay of 0, so a delay set later
+            // from the page, or stored, finds them. No mode update: the AP
+            // stays off.
+            wifi->setAPCredentials(config.wifiAPSSID.isEmpty() ? SystemHelpers::defaultApSsid(config.deviceName)
+                                                               : config.wifiAPSSID,
+                                   config.wifiAPPassword);
         }
         wifi->setRescueAPDelay(config.wifiRescueAPDelay);
         

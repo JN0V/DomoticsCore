@@ -641,6 +641,16 @@ public:
         return updateWifiMode();
     }
     
+    /**
+     * @brief Hold the AP's name and password without turning it on.
+     * Lightweight: no mode update, enableAP is left as it is. They serve the
+     * rescue access point (WifiConfig::rescueAPDelay) and an AP enabled later.
+     */
+    void setAPCredentials(const String& apSSID, const String& apPassword) {
+        apSSID_ = apSSID;
+        apPassword_ = apPassword;
+    }
+
     bool disableAP() {
         return enableAP("", "", false);
     }

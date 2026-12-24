@@ -119,6 +119,74 @@ void test_the_system_default_is_off(void) {
     TEST_ASSERT_EQUAL_UINT32(0, sys.getWiFi()->getRescueAPDelay());
 }
 
+static SystemConfig networkInCode(const char* apPassword) {
+    SystemConfig cfg = SystemConfig::minimal();
+    cfg.deviceName = "Kitchen";
+    cfg.wifiSSID = "Net";
+    cfg.wifiPassword = "pw";
+    cfg.wifiAPPassword = apPassword;
+    cfg.enableStorage = true;
+    cfg.storageNamespace = "rescuesys";
+    return cfg;
+}
+
+// The network and the AP password in the code, the delay left at 0: the
+// delay set later (as the page does) opens the rescue AP with that password.
+void test_a_delay_set_later_finds_the_code_s_ap_password(void) {
+    HAL::Platform::setMillisForTest(0);
+    HAL::WiFiImpl::setStartAPResultForTest(true);
+    System sys(networkInCode("rescuepw1"));
+    TEST_ASSERT_TRUE(sys.begin());
+    Components::WifiConfig wc = sys.getWiFi()->getConfig();
+    TEST_ASSERT_EQUAL_UINT32(0, wc.rescueAPDelay);
+    TEST_ASSERT_EQUAL_STRING("rescuepw1", wc.apPassword.c_str());
+    TEST_ASSERT_EQUAL_STRING(defaultApSsid("Kitchen").c_str(), wc.apSSID.c_str());
+    TEST_ASSERT_FALSE(wc.enableAP);
+
+    sys.getWiFi()->setRescueAPDelay(5 * 60000UL);
+    for (int s = 0; s < 6 * 60; ++s) {
+        HAL::Platform::advanceMillisForTest(1000);
+        sys.loop();
+    }
+    TEST_ASSERT_TRUE(sys.getWiFi()->isRescueAPOpen());
+    TEST_ASSERT_TRUE(HAL::WiFiImpl::stubWifiState().apActive);
+    TEST_ASSERT_FALSE(HAL::WiFiImpl::stubWifiState().lastAPPasswordWasNull);
+    TEST_ASSERT_EQUAL_STRING(defaultApSsid("Kitchen").c_str(),
+                             HAL::WiFiImpl::stubWifiState().apSSID.c_str());
+}
+
+// Without an AP password and the delay at 0, the component is left as it was.
+void test_no_ap_password_leaves_the_component_alone(void) {
+    System sys(networkInCode(""));
+    TEST_ASSERT_TRUE(sys.begin());
+    Components::WifiConfig wc = sys.getWiFi()->getConfig();
+    TEST_ASSERT_TRUE(wc.apSSID.isEmpty());
+    TEST_ASSERT_TRUE(wc.apPassword.isEmpty());
+}
+
+// The network in the code: the stored delay is read at boot all the same;
+// the other stored WiFi settings are not.
+void test_a_stored_delay_outlives_a_reboot_with_the_network_in_code(void) {
+    HAL::RAMOnlyStorage::persistAcrossInstancesForTest = true;
+    HAL::RAMOnlyStorage::forgetPersistedForTest();
+    {
+        System first(networkInCode("rescuepw1"));
+        TEST_ASSERT_TRUE(first.begin());
+        auto* storage = first.getCore().getComponent<Components::StorageComponent>("Storage");
+        TEST_ASSERT_NOT_NULL(storage);
+        storage->putInt("wifi_rescue", 5 * 60000);
+        storage->putString("wifi_ssid", "Stored");
+    }
+    {
+        System second(networkInCode("rescuepw1"));
+        TEST_ASSERT_TRUE(second.begin());
+        TEST_ASSERT_EQUAL_UINT32(5 * 60000UL, second.getWiFi()->getRescueAPDelay());
+        TEST_ASSERT_EQUAL_STRING("Net", second.getWiFi()->getConfig().ssid.c_str());
+    }
+    HAL::RAMOnlyStorage::forgetPersistedForTest();
+    HAL::RAMOnlyStorage::persistAcrossInstancesForTest = false;
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_the_stored_delay_is_loaded);
@@ -127,5 +195,8 @@ int main(int, char**) {
     RUN_TEST(test_a_set_ap_name_is_kept_for_the_rescue_ap);
     RUN_TEST(test_system_config_reaches_the_component);
     RUN_TEST(test_the_system_default_is_off);
+    RUN_TEST(test_a_delay_set_later_finds_the_code_s_ap_password);
+    RUN_TEST(test_no_ap_password_leaves_the_component_alone);
+    RUN_TEST(test_a_stored_delay_outlives_a_reboot_with_the_network_in_code);
     return UNITY_END();
 }
