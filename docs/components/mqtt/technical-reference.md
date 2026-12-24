@@ -1,7 +1,7 @@
 <!-- workline
 sources: [DomoticsCore-MQTT/include/DomoticsCore/MQTT.h, DomoticsCore-MQTT/include/DomoticsCore/MQTTEvents.h, DomoticsCore-MQTT/include/DomoticsCore/MQTTWebUI.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_ESP32.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_ESP8266.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_HAL.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_Stub.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_impl.h]
 checked: e927998
-judged: 1fb33aa
+judged: b9af251
 verified: agent:documentalist
 -->
 # DomoticsCore-MQTT -- Technical Reference
@@ -103,7 +103,37 @@ Leaves the broker and clears `config.enabled`, so neither `setConfig()` nor the 
 `loop()` brings the device back. Unlike `disconnect()`, it also covers a link the broker has
 already dropped before `loop()` noticed it: the loss is announced there (`Connection lost`,
 `mqtt/disconnected`) and the state moves to `Disconnected`. The settings page's "Enabled" switch
-calls it when switched off.
+calls it when switched off. Off holds across a WiFi cut and a reboot when the component runs in a `System`: the System asks
+for no connection when WiFi connects while `config.enabled` is false, and a stored `mqtt_enabled`
+of `false` is applied at start through `switchOff()`, which closes a session `begin()` may have
+opened with WiFi already up. `connect()` called directly still connects.
+
+A live session is left with a clean disconnection, after which the broker never sends the Last
+Will. So `switchOff()` first hands the client the switch-off message, when one is set, retained,
+straight to the client and never through the queue (a message queued after the disconnection
+would only leave at the next switch-on). A link the broker already dropped sends nothing.
+
+Off says nothing old at the next switch-on: `switchOff()` empties the publish queue — what
+waited for the link, for a busy socket or for the rate limit is dropped, never sent — and, while
+off with no session, `publish()` queues nothing and returns `false` (see Message Queuing). A
+`setConfig()` with `enabled = false` that stands (no live session) empties the queue too.
+
+```cpp
+void setSwitchOffMessage(const String& topic, const String& payload);
+const String& getSwitchOffTopic() const;
+```
+
+Names the message `switchOff()` sends before leaving a live session. None by default (an empty
+topic sends nothing). The HomeAssistant component sets it to its availability topic and
+`"offline"`, whether the Last Will is on or off, and clears it in its `shutdown()`.
+
+When `"offline"` (or the will message) reaches the availability topic:
+
+- **The link drops** (broker, network, crash): the broker sends the Last Will, if `enableLWT`.
+- **`switchOff()` on a live session** (the page's "Enabled" switch, a stored `mqtt_enabled` of
+  `false`): the switch-off message, before the disconnection, Last Will on or off.
+- **`disconnect()`, `shutdown()`, a session reopened for a changed setting**: nothing; a reopen
+  publishes `"online"` again once connected (through HomeAssistant).
 
 ```cpp
 void resetReconnect();
@@ -130,7 +160,7 @@ Returns the current state as an enum or human-readable string (`"Disconnected"`,
 bool publish(const String& topic, const String& payload, uint8_t qos = 0, bool retain = false);
 ```
 
-Publishes a string message. If disconnected, the message is pushed to the offline queue and the method returns `true` (queued). If connected, publishes directly via the HAL client — unless the client's socket is still waiting for the broker to acknowledge earlier data, in which case the message is queued and `loop()` sends it once the socket can take it; while anything is queued, a new message queues behind it, so messages leave in the order they were published. A publish of a packet within the default client buffer therefore never waits on the network: on a slow or lossy link the Arduino cores' `WiFiClient::write()` would otherwise hold `loop()` until the next acknowledgement, up to 1 s per retry on ESP32 and 5 s on ESP8266. The writes PubSubClient makes on its own — the connect packet and the keepalive ping — are not covered.
+Publishes a string message. While MQTT is off (`config.enabled` false) with no live session, the message is refused: nothing is queued and the method returns `false`, so nothing stale reaches the broker at switch-on; a session the firmware opened itself with `connect()` while off still publishes. Otherwise, if disconnected, the message is pushed to the offline queue and the method returns `true` (queued). If connected, publishes directly via the HAL client — unless the client's socket is still waiting for the broker to acknowledge earlier data, in which case the message is queued and `loop()` sends it once the socket can take it; while anything is queued, a new message queues behind it, so messages leave in the order they were published. A publish of a packet within the default client buffer therefore never waits on the network: on a slow or lossy link the Arduino cores' `WiFiClient::write()` would otherwise hold `loop()` until the next acknowledgement, up to 1 s per retry on ESP32 and 5 s on ESP8266. The writes PubSubClient makes on its own — the connect packet and the keepalive ping — are not covered.
 
 ```cpp
 bool publishJSON(const String& topic, const JsonDocument& doc, uint8_t qos = 0, bool retain = false);
@@ -190,7 +220,7 @@ Replaces the current configuration, normalised the way the constructor normalise
 
 Everything the connection carries — broker, port, TLS, keep-alive, credentials, client id and the Last Will fields — is read at connect time, so a configuration applied after `begin()` (which is when persistence applies it) reaches the next session. If one of those fields changes while `Connected` — or while a connection attempt is under way — the next `loop()` closes the session cleanly and opens a new one; other fields change nothing on the wire. A changed `useTLS` or `caCert` rebuilds the client in `loop()` before that reconnection, never from `connect()`, which may run on the web server's task.
 
-**Critical behavior**: if the component is currently `Connected` and the new config has `enabled = false`, the `enabled` flag is forcibly preserved to `true` to prevent silently dropping messages on an active connection. Also refreshes the PubSubClient server pointer after config change.
+**Critical behavior**: if the component is currently `Connected` and the new config has `enabled = false`, the `enabled` flag is forcibly preserved to `true` to prevent silently dropping messages on an active connection; the queue is kept. To switch MQTT off, call `switchOff()` first: the state is then no longer `Connected`, and `enabled = false` stands. When `enabled = false` stands — the link already lost, or never up — the publish queue is emptied, as `switchOff()` does. Also refreshes the PubSubClient server pointer after config change.
 
 ```cpp
 const MQTTConfig& getConfig() const;
@@ -234,13 +264,13 @@ All fields with their types, defaults, and descriptions:
 | `autoReconnect` | `bool` | `true` | Auto-reconnect on disconnect |
 | `reconnectDelay` | `uint32_t` | `1000` | Initial reconnection delay in ms |
 | `maxReconnectDelay` | `uint32_t` | `30000` | Maximum reconnection delay in ms |
-| `maxQueueSize` | `uint16_t` | `100` | Maximum number of queued messages (0 = no count limit; the platform's byte budget still applies). Excess messages are dropped with a warning log. |
+| `maxQueueSize` | `uint16_t` | `100` | Maximum number of queued messages (0 = no count limit; the platform's byte budget still applies). On a full queue, a message published while the link is down makes the oldest messages also published while it was down give way; otherwise the newest is refused. Either is counted and logged with a warning. |
 | `publishRateLimit` | `uint8_t` | `10` | Max messages per second (0 = unlimited). Enforced: uses a tumbling 1-second window; messages exceeding the limit are dropped with a warning log. |
 | `maxSubscriptions` | `uint8_t` | `50` | Maximum number of subscriptions (0 = unlimited). Enforced: subscription count is checked before subscribing; excess subscriptions are rejected with a warning log. |
 | `enabled` | `bool` | `true` | Master enable/disable flag |
 
 **Enforcement details for resource-protection fields**:
-> - `maxQueueSize`: `publish()` checks the queue size before adding a message when offline. If the queue is at capacity, the message is dropped, a warning is logged, and `publish()` returns `false`. Set to `0` to remove the count limit; the byte budget described under Message Queuing still applies.
+> - `maxQueueSize`: `publish()` checks the queue size, and the byte budget, before adding a message. If the queue is at capacity and holds messages published while the link was down, the oldest of those give way, as few as needed, each named in a warning and counted in `publishErrors`, and `publish()` returns `true`. If it cannot make room that way (the queue holds only messages published with the link up, or the message could never be sent), the new message is refused, a warning is logged, and `publish()` returns `false`. Set to `0` to remove the count limit; the byte budget described under Message Queuing still applies.
 > - `publishRateLimit`: `publish()` uses a tumbling 1-second window. A counter (`publishCountThisSecond`) resets every 1000 ms. When the counter reaches the limit, further messages within that window are dropped, a warning is logged, and `publish()` returns `false`. Set to `0` for unlimited rate.
 > - `maxSubscriptions`: `subscribe()` checks the subscription count before adding. If the limit is reached, the subscription is rejected, a warning is logged, and `subscribe()` returns `false`. Set to `0` for unlimited subscriptions.
 
@@ -326,7 +356,7 @@ On successful connection, the delay resets to `reconnectDelay` (initial value) a
 
 ## Message Queuing and Offline Buffering
 
-When the component is **disconnected**, calls to `publish()` do not fail. Instead, messages are pushed into an internal `std::vector<QueuedMessage>`:
+When the component is **disconnected** with MQTT on, calls to `publish()` do not fail. Instead, messages are pushed into an internal `std::vector<QueuedMessage>`:
 
 ```cpp
 struct QueuedMessage {
@@ -334,6 +364,7 @@ struct QueuedMessage {
     String payload;
     uint8_t qos;
     bool retain;
+    bool offline;  // published while the link was down: may give way to a newer message
 };
 ```
 
@@ -341,12 +372,20 @@ struct QueuedMessage {
 
 The queue also holds what a busy socket could not take (see `publish()` above), and it drains only while the client says the socket can take the next packet, so draining never waits on the network either.
 
-**Limits**: two bounds, whichever is reached first refuses the next message — it is dropped with a warning log, counted in `publishErrors`, and `publish()` returns `false`:
+**Limits**: two bounds; when either would be passed, a full queue makes room or refuses:
 
 - `config.maxQueueSize` (default 100) bounds the number of messages; `0` removes this bound.
 - `HAL::MQTT::kQueueByteBudget` bounds the bytes held, each message counting its topic, its payload and its queue entry: 8 KB on ESP8266, 32 KB on ESP32, overridable with `-DDOMOTICS_MQTT_QUEUE_BYTES=<bytes>`. It always applies: a hundred 500-byte payloads would exhaust an ESP8266's heap long before the count is reached. It counts what the messages carry, not the allocator's overhead or the vector's spare capacity, so the heap a full queue takes is somewhat above it.
 
-On a link durably slower than what the application publishes, messages are therefore refused rather than delayed without bound. Monitor `getQueuedMessageCount()` and `getQueuedBytes()` to track the queue.
+Which message goes (#440):
+
+- **Link down** (MQTT on, not connected: lost, or never up since the start): the latest messages are the ones worth sending at return. The oldest messages that were themselves published while the link was down give way, oldest first and as few as needed for the new one to fit in both bounds; each is named in a warning and counted in `publishErrors`, although `publish()` had answered `true` for it. The new message is queued and `publish()` returns `true`. A message published after the link returned, while those still wait, makes them give way the same way.
+- **Messages published with the link up** (waiting behind the rate limit or a busy socket) never give way. A queue full of those refuses the newest message: it is dropped with a warning log, counted in `publishErrors`, and `publish()` returns `false`, as does a link-down message when too few link-down messages are queued to make room.
+- **A message that can never be sent** — over the byte budget on its own, or a packet over the client buffer (`MQTT_MAX_PACKET_SIZE`) — makes nothing give way: on a full queue it is refused, and `publish()` returns `false`.
+
+With the link up, on a link durably slower than what the application publishes, messages are therefore refused rather than delayed without bound. Monitor `getQueuedMessageCount()` and `getQueuedBytes()` to track the queue.
+
+**MQTT off**: the queue is for a link that will return, not for a switch a person turned off. `switchOff()` (the page's "Enabled" switch) empties it, and so does a `setConfig()` whose `enabled = false` stands; while off with no session, `publish()` queues nothing and returns `false`. At switch-on nothing published before or during the off period leaves: a link lost with MQTT on keeps its queue and sends it, in order, when the link returns. The HomeAssistant component keeps its own last value per entity while the link is down, and sends it after `online` and its discovery at switch-on.
 
 **Important**: `publishBinary()` and `publishNow()` do NOT queue -- they return `false` immediately when offline or when the socket is busy.
 

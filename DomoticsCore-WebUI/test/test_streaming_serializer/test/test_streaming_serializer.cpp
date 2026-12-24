@@ -607,6 +607,40 @@ void tearDown(void) {
     // Cleanup after each test
 }
 
+// A card declared withSaveTogether() tells the page so (#465): the schema
+// carries "saveTogether":true, at every chunk size, and its measure counts it;
+// a card without it is written as before, with no such key.
+void test_save_together_reaches_the_schema(void) {
+    WebUIContext together = WebUIContext::settings("wifi_settings", "WiFi")
+        .withField(WebUIField("ssid", "SSID", WebUIFieldType::Text, "Home"))
+        .withSaveTogether();
+    WebUIContext alone = WebUIContext::settings("mqtt_settings", "MQTT")
+        .withField(WebUIField("port", "Port", WebUIFieldType::Number, "1883"));
+
+    for (size_t chunkSize = 2; chunkSize <= 64; ++chunkSize) {
+        std::string json = serializeAtChunkSize(together, chunkSize);
+        JsonDocument doc;
+        char msg[64];
+        snprintf(msg, sizeof(msg), "valid JSON at chunk size %u", (unsigned)chunkSize);
+        TEST_ASSERT_EQUAL_MESSAGE(DeserializationError::Ok, deserializeJson(doc, json).code(), msg);
+        snprintf(msg, sizeof(msg), "saveTogether missing at chunk size %u", (unsigned)chunkSize);
+        TEST_ASSERT_TRUE_MESSAGE(doc["saveTogether"] | false, msg);
+    }
+    std::string json = serializeContextToStdString(together);
+    size_t measured = 0;
+    TEST_ASSERT_TRUE(StreamingContextSerializer::measure(together, measured));
+    TEST_ASSERT_EQUAL_UINT(json.size(), measured);
+
+    std::string plain = serializeContextToStdString(alone);
+    TEST_ASSERT_TRUE_MESSAGE(plain.find("saveTogether") == std::string::npos, plain.c_str());
+
+    WebUIContext copy = together;   // the provider's cache holds a copy
+    TEST_ASSERT_TRUE(copy.saveTogether);
+    WebUIContext assigned;
+    assigned = together;
+    TEST_ASSERT_TRUE(assigned.saveTogether);
+}
+
 int main(int argc, char **argv) {
     UNITY_BEGIN();
 
@@ -624,6 +658,7 @@ int main(int argc, char **argv) {
     RUN_TEST(test_serialize_to_string_exact_json);
     RUN_TEST(test_serialize_to_fails_when_sink_refuses);
     RUN_TEST(test_measure_fails_when_serializer_stalls);
+    RUN_TEST(test_save_together_reaches_the_schema);
     RUN_TEST(test_caching_provider_caches_contexts);
     RUN_TEST(test_serialize_multiple_contexts);
     RUN_TEST(test_chunked_serialization);

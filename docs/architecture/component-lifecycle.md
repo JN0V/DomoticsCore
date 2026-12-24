@@ -84,9 +84,9 @@ Core lifecycle events (defined in `Events.h`):
 | Event Constant | Topic | When Published |
 |---------------|-------|----------------|
 | `EVENT_COMPONENT_READY` | `component/ready` | After each successful `begin()` |
-| `EVENT_COMPONENT_ERROR` | `component/error` | Not published by the registry when `begin()` fails (it logs and returns the status) |
+| `EVENT_COMPONENT_ERROR` | `component/error` | Not published: defined in `Events.h` only; when `begin()` fails the registry logs it and returns the status |
 | `EVENT_SYSTEM_READY` | `system/ready` | After ALL components initialized |
-| `EVENT_SYSTEM_REBOOT` | `system/reboot` | Before system reboot |
+| `EVENT_SYSTEM_REBOOT` | `system/reboot` | Not published: defined in `Events.h` only, no code publishes it |
 | `EVENT_SHUTDOWN_START` | `shutdown/start` | Before shutdown begins |
 
 Component-specific events (defined in respective `*Events.h` files):
@@ -102,7 +102,7 @@ Component-specific events (defined in respective `*Events.h` files):
 After all `begin()` calls complete, the registry invokes two additional hooks in order:
 
 1. **`onComponentsReady(registry)`** -- Components can discover other components in the registry
-2. **`afterAllComponentsReady()`** -- Safe to access all dependencies (guaranteed available if declared in `getDependencies()`)
+2. **`afterAllComponentsReady()`** -- Safe to access the components that are registered. A required dependency (`{"Name", true}`) is present here: a missing one stops `Core::begin()`. An optional dependency (`{"Name", false}`) that is not registered is skipped by the registry, so it can be absent in `afterAllComponentsReady()`: `getComponent()` returns `nullptr` for it, check before use.
 
 ## Example
 
@@ -129,8 +129,11 @@ public:
     }
 
     void afterAllComponentsReady() override {
-        // All dependencies guaranteed available here
+        // Optional dependency: null when Storage is not registered
         storage_ = getCore()->getComponent<StorageComponent>("Storage");
+        if (!storage_) {
+            // Run without persistence
+        }
     }
 
     void loop() override {

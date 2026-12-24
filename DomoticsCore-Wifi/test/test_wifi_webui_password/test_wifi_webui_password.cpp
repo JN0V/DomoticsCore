@@ -158,17 +158,17 @@ void test_switching_wifi_on_with_nothing_typed_keeps_the_password(void) {
 // Then the device asks to join "Cafe" with an empty password, not with
 //   "secret-pass".
 // Clauses:
-// - name changed: ssid=Cafe posted; no sta_password posted;
-// - switched on: wifi_enabled=true posted, loops run to the attempt;
+// - name changed: ssid=Cafe in the save; no sta_password in it;
+// - switched on: wifi_enabled=true in the same save, loops run to the attempt;
 // - asks to join: connect() count rose after the switch-on;
 // - "Cafe": lastConnectSSID; empty password: lastConnectPassword is "".
 // Cheapest wrong change: always keep the saved password when nothing is
 // typed, whatever the network: red on the password.
 void test_new_network_with_no_password_is_joined_open(void) {
     const auto& st = HAL::WiFiImpl::stubWifiState();
-    post("ssid", "Cafe");
     const unsigned int before = st.connectCalls;
-    post("wifi_enabled", "true");
+    // One Save of the card, as the page sends it (#465)
+    post("save", "{\"ssid\":\"Cafe\",\"wifi_enabled\":true}");
     runUntilConnect();
 
     TEST_ASSERT_TRUE_MESSAGE(st.connectCalls > before, "the device did not ask to join a network");
@@ -181,17 +181,17 @@ void test_new_network_with_no_password_is_joined_open(void) {
 // When the password "new-pass" is typed in the page and WiFi is switched on,
 // Then the device asks to join "Home" with "new-pass".
 // Clauses:
-// - typed: sta_password=new-pass posted; the name left as "Home";
-// - switched on: wifi_enabled=true posted, loops run to the attempt;
+// - typed: sta_password=new-pass in the save; the name left as "Home";
+// - switched on: wifi_enabled=true in the same save, loops run to the attempt;
 // - asks to join: connect() count rose after the switch-on;
 // - "Home": lastConnectSSID; "new-pass": lastConnectPassword.
 // Cheapest wrong change: prefer the saved password over the typed one:
 // red on the password.
 void test_newly_typed_password_replaces_the_saved_one(void) {
     const auto& st = HAL::WiFiImpl::stubWifiState();
-    post("sta_password", "new-pass");
     const unsigned int before = st.connectCalls;
-    post("wifi_enabled", "true");
+    // One Save of the card, as the page sends it (#465)
+    post("save", "{\"sta_password\":\"new-pass\",\"wifi_enabled\":true}");
     runUntilConnect();
 
     TEST_ASSERT_TRUE_MESSAGE(st.connectCalls > before, "the device did not ask to join a network");

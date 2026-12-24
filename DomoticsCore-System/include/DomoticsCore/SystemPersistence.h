@@ -97,7 +97,8 @@ inline void registerStorageKeys(Core& core, const SystemConfig& config) {
         KeyDef("wifi_ap_en", 'b', "AP mode enabled"),
         KeyDef("wifi_ap_ssid", 's', "AP SSID"),
         KeyDef("wifi_ap_pass", 's', "AP password"),
-        KeyDef("wifi_rescue", 'i', "Rescue AP delay (ms)")
+        KeyDef("wifi_rescue", 'i', "Rescue AP delay (ms)"),
+        KeyDef("wifi_joined", 'b', "Stored network joined")
     });
     
     // WebUI keys
@@ -217,6 +218,19 @@ inline String defaultApSsid(const String& deviceName) {
 }
 
 /**
+ * @brief Whether a network is one saved from the WiFi page: a name, and a
+ *        name and password other than the firmware's (SystemConfig::wifiSSID,
+ *        wifiPassword).
+ *
+ * Any save of the WiFi card stores the network the device is set to, the
+ * firmware's too: that one is never the page's.
+ */
+inline bool isPageNetwork(const String& firmwareSsid, const String& firmwarePassword,
+                          const String& ssid, const String& password) {
+    return !ssid.isEmpty() && !(ssid == firmwareSsid && password == firmwarePassword);
+}
+
+/**
  * @brief Load WiFi configuration from Storage
  */
 inline void loadWifiConfig(Core& core, const SystemConfig& config, Components::WifiComponent* wifi) {
@@ -227,10 +241,24 @@ inline void loadWifiConfig(Core& core, const SystemConfig& config, Components::W
     if (!storage) return;
 
     // The network in the code: its settings stay the code's, but the rescue
-    // delay set from the page is the stored one, as it is without it.
+    // delay set from the page is the stored one, as it is without it, and a
+    // network saved from the page that the device joined (wifi_joined, see
+    // isPageNetwork()) replaces the code's network: its name and password
+    // only. A network never joined is left: a power cut heals a typing mistake.
     if (config.wifiSSID.length() > 0) {
         const int32_t rescue = storage->getInt("wifi_rescue", (int32_t)wifi->getRescueAPDelay());
         wifi->setRescueAPDelay(rescue > 0 ? (uint32_t)rescue : 0);
+        if (storage->getBool("wifi_joined", false)) {
+            const String ssid = storage->getString("wifi_ssid", "");
+            const String password = storage->getString("wifi_pass", "");
+            if (isPageNetwork(config.wifiSSID, config.wifiPassword, ssid, password)) {
+                // begin() has already started an attempt on the code's
+                // network: drop it, so the device does not stay on it.
+                wifi->disconnect();
+                wifi->setCredentials(ssid, password, true);
+                DLOG_I(LOG_PERSISTENCE, "Loaded the WiFi network joined from the page: SSID=%s", ssid.c_str());
+            }
+        }
         return;
     }
 
@@ -359,7 +387,13 @@ inline void loadMQTTConfig(Core& core, const SystemConfig& config) {
     mqttConfig.enableLWT = storage->getBool("mqtt_lwt_en", mqttConfig.enableLWT);
     mqttConfig.lwtTopic = storedOr(storage, "mqtt_lwt_topic", mqttConfig.lwtTopic);
     mqttConfig.lwtMessage = storage->getString("mqtt_lwt_msg", mqttConfig.lwtMessage);
-    
+
+    // MQTT switched off and stored so: off from this boot on. The component's
+    // begin() ran before this and, with WiFi already up, may have opened a
+    // session; setConfig() would keep a live session on, so it is closed first.
+    if (!mqttConfig.enabled) {
+        mqtt->switchOff();
+    }
     mqtt->setConfig(mqttConfig);
     DLOG_I(LOG_PERSISTENCE, "Loaded MQTT config: enabled=%d, broker=%s:%d", 
            mqttConfig.enabled, mqttConfig.broker.c_str(), mqttConfig.port);

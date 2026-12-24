@@ -375,7 +375,9 @@ Two orderings the store relies on and does not enforce:
 
 - a value that reached MQTT's own offline queue just before the component
   noticed the link was down is drained by MQTT before the store's flush is
-  dispatched, so the older copy goes out first;
+  dispatched, so the older copy goes out first; when MQTT was switched off
+  rather than the link lost, that queue is emptied and the value is lost
+  unless a later one follows;
 - the topic is resolved when the payload is sent, not when it is held, so a
   `nodeId` or `discoveryPrefix` changed during an outage republishes the held
   value on the topic the *new* discovery document advertises.
@@ -390,7 +392,7 @@ guaranteed to be read.
 void setAvailable(bool available);
 ```
 
-Publishes `"online"` or `"offline"` to the device availability topic. Called automatically on MQTT connect/disconnect.
+Publishes `"online"` or `"offline"` to the device availability topic. Called automatically with `true` on MQTT connect and with `false` in `shutdown()`; the `"offline"` of MQTT switched off is sent by the MQTT component itself (see [Availability](#availability)).
 
 ### Discovery Methods
 
@@ -1151,6 +1153,8 @@ What the component publishes itself:
 
 - **On MQTT connect**: `"online"` to the availability topic (retained).
 - **On shutdown**: `"offline"` (retained), only while MQTT is connected.
+- **When MQTT is switched off** (its page's "Enabled" switch, `MQTTComponent::switchOff()`): `"offline"` (retained) on the availability topic, sent by the MQTT component just before its clean disconnection, after which the broker would not send the Last Will; with `enableLWT` false too. The component names it at `begin()`, on every `setConfig()` and at every connection (`MQTTComponent::setSwitchOffMessage()`), and clears it in `shutdown()`. Discovery is not withdrawn: the entities stay in Home Assistant, unavailable, and come back `"online"` when MQTT is switched on again.
+- **When the link drops**: nothing from the device; the broker sends the Last Will (`"offline"`), when `enableLWT` is on.
 
 Moving `MQTTConfig::lwtTopic` from the MQTT side afterwards — through the MQTT settings page (when `availabilityTopic` is left empty), or by changing the client id the default topic follows — reopens the MQTT session, and the reconciliation at that connection moves availability onto the new will before the discovery documents are republished. The retained `"online"` on the previous topic is left where it was. When the application set `availabilityTopic`, the MQTT settings page refuses to edit the Last Will topic, even while Home Assistant is off (the will follows availability): change `availabilityTopic` in the application's code instead — the Home Assistant settings page shows it read-only.
 

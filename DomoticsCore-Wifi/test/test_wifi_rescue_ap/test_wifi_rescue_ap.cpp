@@ -295,9 +295,8 @@ void test_new_settings_are_stored_and_the_rescue_ap_closes(void) {
     const auto& st = HAL::WiFiImpl::stubWifiState();
     WifiWebUI page(wifiPtr);
 
-    post(page, "ssid", "NewNet");
-    post(page, "sta_password", "newpass12");
-    String r = post(page, "wifi_enabled", "true");
+    // One Save of the card, as the page sends it (#465)
+    String r = post(page, "save", "{\"ssid\":\"NewNet\",\"sta_password\":\"newpass12\",\"wifi_enabled\":true}");
     TEST_ASSERT_TRUE_MESSAGE(r.indexOf("\"success\":true") >= 0, r.c_str());
 
     runFor(40000);

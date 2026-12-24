@@ -250,6 +250,10 @@ public:
         // a copy and a disabled component keeps obeying commands.
         if (dc_eventBus) dc_eventBus->unsubscribeOwner(this);
         mqttConnected = false;
+        // Off, this component no longer speaks for the availability topic:
+        // begin() sets the switch-off message again.
+        IComponent* mqttFound = dc_registry ? dc_registry->getComponent("MQTT") : nullptr;
+        if (mqttFound) static_cast<MQTTComponent*>(mqttFound)->setSwitchOffMessage(String(), String());
         // While off, keep following the link only (no command handling), so a
         // drop in this window is not mistaken for "still up" by the next begin().
         // The Core removes it with the rest of this owner's subscriptions.
@@ -961,6 +965,19 @@ private:
     // only the broker can write `offline` to it. Whichever of availabilityTopic
     // and MQTTConfig::lwtTopic the application named, the other follows.
     void reconcileAvailabilityWithWill() {
+        followWill();
+        // MQTT switched off in its page leaves with a clean disconnection,
+        // after which the broker drops the will (and with the will off there
+        // is none): MQTT sends this itself just before, on the topic settled
+        // above. Discovery stays, so the entities show unavailable.
+        IComponent* found = dc_registry ? dc_registry->getComponent("MQTT") : nullptr;
+        if (found) {
+            static_cast<MQTTComponent*>(found)->setSwitchOffMessage(
+                config.availabilityTopic, HAPayload::NOT_AVAILABLE);
+        }
+    }
+
+    void followWill() {
         // Injected at addComponent(), so the initialisation order is irrelevant.
         // The downcast is the framework's accepted one: the name selects the type.
         IComponent* found = dc_registry ? dc_registry->getComponent("MQTT") : nullptr;

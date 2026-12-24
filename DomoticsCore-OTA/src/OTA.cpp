@@ -7,9 +7,120 @@
 
 #include "DomoticsCore/Logger.h"
 
+#if DOMOTICS_PLATFORM_ESP32
+#include <Preferences.h>
+#elif DOMOTICS_PLATFORM_ESP8266
+#include <LittleFS.h>
+#endif
+
 using namespace DomoticsCore::Components;
 
 namespace {
+
+// #454: a fingerprint of a firmware's bytes, to tell whether the update
+// address still serves the firmware installed from it. Not a trust decision
+// (a match only skips an install), so FNV-1a 64 and the byte count suffice,
+// and unlike HAL::SHA256 it needs no platform: the native stub digests
+// everything to zeros.
+class Fingerprint {
+public:
+    void update(const uint8_t* data, size_t len) {
+        for (size_t i = 0; i < len; ++i) {
+            hash_ ^= data[i];
+            hash_ *= 0x100000001B3ULL;
+        }
+        size_ += len;
+    }
+    String toString() const {
+        char buf[40];
+        snprintf(buf, sizeof(buf), "%lu:%08lx%08lx",
+                 static_cast<unsigned long>(size_),
+                 static_cast<unsigned long>((hash_ >> 32) & 0xFFFFFFFFUL),
+                 static_cast<unsigned long>(hash_ & 0xFFFFFFFFUL));
+        return String(buf);
+    }
+private:
+    uint64_t hash_ = 0xCBF29CE484222325ULL;
+    size_t size_ = 0;
+};
+
+// #454: the record of the last firmware committed, kept across a restart:
+// the address it came from (empty for an upload) and its fingerprint.
+// Written on each commit only, so it costs no flash wear of its own.
+#if DOMOTICS_PLATFORM_ESP32
+const char* const kRecordNamespace = "dc_ota";
+
+bool readInstallRecord(String& url, String& fingerprint) {
+    Preferences prefs;
+    if (!prefs.begin(kRecordNamespace, false)) return false;
+    url = prefs.getString("url", "");
+    fingerprint = prefs.getString("fp", "");
+    prefs.end();
+    return true;
+}
+
+bool writeInstallRecord(const String& url, const String& fingerprint) {
+    Preferences prefs;
+    if (!prefs.begin(kRecordNamespace, false)) return false;
+    prefs.putString("url", url);
+    prefs.putString("fp", fingerprint);
+    prefs.end();
+    return true;
+}
+#elif DOMOTICS_PLATFORM_ESP8266
+const char* const kRecordPath = "/dc_ota_installed.txt";
+
+// Mounts LittleFS without formatting it: a flash area holding something
+// else is left as it is, and the record is then simply not kept.
+bool mountRecordFs() {
+    LittleFSConfig noFormat(false);
+    const bool restore = LittleFS.setConfig(noFormat);  // false when already mounted
+    const bool ok = LittleFS.begin();
+    if (restore && !ok) {
+        LittleFS.setConfig(LittleFSConfig(true));
+    }
+    return ok;
+}
+
+bool readInstallRecord(String& url, String& fingerprint) {
+    if (!mountRecordFs() || !LittleFS.exists(kRecordPath)) return false;
+    File file = LittleFS.open(kRecordPath, "r");
+    if (!file) return false;
+    url = file.readStringUntil('\n');
+    fingerprint = file.readStringUntil('\n');
+    file.close();
+    return true;
+}
+
+bool writeInstallRecord(const String& url, const String& fingerprint) {
+    if (!mountRecordFs()) return false;
+    File file = LittleFS.open(kRecordPath, "w");
+    if (!file) return false;
+    file.print(url);
+    file.print('\n');
+    file.print(fingerprint);
+    file.print('\n');
+    file.close();
+    return true;
+}
+#else
+// The host's "flash": it outlives a component, as the record outlives a
+// restart on a board.
+String stubRecordUrl;
+String stubRecordFingerprint;
+
+bool readInstallRecord(String& url, String& fingerprint) {
+    url = stubRecordUrl;
+    fingerprint = stubRecordFingerprint;
+    return true;
+}
+
+bool writeInstallRecord(const String& url, const String& fingerprint) {
+    stubRecordUrl = url;
+    stubRecordFingerprint = fingerprint;
+    return true;
+}
+#endif
 
 // The status after an install whose reboot is left to a person.
 const char* const kAppliedAwaitingReboot = "Update applied. Reboot to finish.";
@@ -95,6 +206,7 @@ ComponentStatus OTAComponent::begin() {
     pendingUrlForce = false;
     pendingUrl.clear();
     pendingUrlSha256.clear();
+    installAwaitingReboot = false;
     uploadSession = UploadSession{};
     progress = 0.0f;
     downloadedBytes = 0;
@@ -241,6 +353,8 @@ bool OTAComponent::beginUpload(size_t expectedSize, const String& expectedSha256
         lastError = HAL::OTAUpdate::errorString();
         return false;
     }
+    // The update opened rewrites whatever a previous install staged.
+    installAwaitingReboot = false;
 
     // A previous session may have been abandoned without finishing its digest.
     uploadSha.abort();
@@ -453,6 +567,8 @@ bool OTAComponent::finalizeUpload() {
         return false;
     }
 
+    // An upload comes from no address: no check skips for it (#454).
+    recordInstall("", "");
     uploadSession.success = true;
     uploadSession.active = false;
     DLOG_I(LOG_OTA, "Upload finalized | bytes=%lu", static_cast<unsigned long>(uploadSession.received));
@@ -500,6 +616,22 @@ bool OTAComponent::performCheck(bool force) {
         return false;
     }
 
+    // #436: with no manifest the update address carries no version, so a
+    // check cannot tell the firmware it serves from the one just installed.
+    // Once that install waits a person's restart, every later check (the
+    // hourly one, or "check now") downloaded and wrote it again, wearing
+    // the flash, until someone restarted. Leave the installed firmware and
+    // the message asking for the restart in place; the first check after
+    // the restart runs as on any start. This holds for a forced check too:
+    // the page's "Check for Updates" and POST /api/ota/check ask with force,
+    // and with no manifest there is no version force could override. An
+    // upload, or an install from an address a person gives, still installs.
+    if (config.manifestUrl.isEmpty() && installAwaitingReboot) {
+        DLOG_I(LOG_OTA, "Check skipped: installed firmware waits a manual reboot");
+        scheduleNextCheck();
+        return true;
+    }
+
     transition(State::Checking, "Checking for updates");
 
     ManifestInfo manifest;
@@ -520,6 +652,29 @@ bool OTAComponent::performCheck(bool force) {
     } else {
         manifest.url = config.updateUrl;
         manifest.valid = true;
+        // #454: the address carries no version. Once the firmware installed
+        // from it runs (installed with automatic reboot on, then restarted
+        // onto), a check that is not
+        // forced downloads without writing and compares: the same firmware
+        // is not written again, so no restart follows it every hour. A forced
+        // check, an upload and an install from an address a person gives
+        // still install. Before that firmware runs (a first install, a failed
+        // one, another address) the check installs at once, as before.
+        loadRunningRecord();
+        if (!force && !runningFingerprint.isEmpty() && runningFromUrl == config.updateUrl) {
+            String served;
+            if (!fingerprintFromUrl(config.updateUrl, served)) {
+                scheduleNextCheck();
+                return false;
+            }
+            if (served == runningFingerprint) {
+                DLOG_I(LOG_OTA, "Check: the update address serves the firmware running");
+                lastResult = "Firmware already up to date";
+                transition(State::Idle, "No update needed");
+                scheduleNextCheck();
+                return true;
+            }
+        }
     }
 
     if (manifest.url.isEmpty()) {
@@ -535,6 +690,60 @@ bool OTAComponent::performCheck(bool force) {
     }
     scheduleNextCheck();
     return ok;
+}
+
+void OTAComponent::loadRunningRecord() {
+    if (runningRecordLoaded) return;
+    runningRecordLoaded = true;
+    if (!readInstallRecord(runningFromUrl, runningFingerprint)) {
+        runningFromUrl.clear();
+        runningFingerprint.clear();
+    }
+}
+
+void OTAComponent::recordInstall(const String& url, const String& fingerprint) {
+    // Read this boot's record first: the one written now describes the
+    // firmware after the restart, not the one running.
+    loadRunningRecord();
+    if (!writeInstallRecord(url, fingerprint)) {
+        DLOG_W(LOG_OTA, "Install record not kept: the next check installs again");
+    }
+}
+
+bool OTAComponent::fingerprintFromUrl(const String& url, String& outFingerprint) {
+    if (!downloader) {
+        lastError = "No downloader set";
+        transition(State::Error, lastError);
+        return false;
+    }
+    Fingerprint fingerprint;
+    size_t received = 0;
+    size_t announcedSize = 0;
+    lastError.clear();
+    // Nothing is opened for writing: the bytes are only counted and hashed.
+    const bool ok = downloader(url, announcedSize, [this, &fingerprint, &received, &announcedSize](const uint8_t* data, size_t len) -> bool {
+        if (config.maxDownloadSize > 0 &&
+            (announcedSize > config.maxDownloadSize || received + len > config.maxDownloadSize)) {
+            lastError = "Firmware too large";
+            return false;
+        }
+        if (len == 0) return true;
+        fingerprint.update(data, len);
+        received += len;
+        HAL::Platform::yield();
+        return true;
+    });
+    if (!ok) {
+        transition(State::Error, lastError.isEmpty() ? String("Download failed") : lastError);
+        publishStatusEvent(DomoticsCore::OTAEvents::EVENT_ERROR, [this](JsonDocument& doc){
+            doc["success"] = false;
+            doc["error"] = lastError.c_str();
+            doc["source"] = "download";
+        }, false);
+        return false;
+    }
+    outFingerprint = fingerprint.toString();
+    return true;
 }
 
 OTAComponent::ManifestInfo OTAComponent::fetchManifest() {
@@ -574,6 +783,12 @@ bool OTAComponent::installFromUrl(const String& url, const String& expectedSha25
     if (url.isEmpty()) {
         return false;
     }
+    // #436: an install from an address replaces the message asking for the
+    // restart, whatever its outcome. A failed one (no answer, refused) leaves
+    // the device as before any install on main: the next check, periodic or
+    // by hand, downloads and installs again. Only a check skips while the
+    // flag is set, so this runs for a person's install alone.
+    installAwaitingReboot = false;
     if (!downloader) {
         lastError = "No downloader set";
         transition(State::Error, lastError);
@@ -599,10 +814,11 @@ bool OTAComponent::installFromUrl(const String& url, const String& expectedSha25
     }, false);
 
     HAL::SHA256 shaCtx;
+    Fingerprint fingerprint;
 
     bool started = false;
     size_t announcedSize = 0;
-    bool ok = downloader(url, announcedSize, [this, &started, &announcedSize, &shaCtx](const uint8_t* data, size_t len) -> bool {
+    bool ok = downloader(url, announcedSize, [this, &started, &announcedSize, &shaCtx, &fingerprint](const uint8_t* data, size_t len) -> bool {
         if (!started) {
             totalBytes = announcedSize;
             if (config.maxDownloadSize > 0 && totalBytes > config.maxDownloadSize) {
@@ -633,6 +849,7 @@ bool OTAComponent::installFromUrl(const String& url, const String& expectedSha25
             return false;
         }
         shaCtx.update(data, written);
+        fingerprint.update(data, written);
         downloadedBytes += written;
         if (totalBytes > 0) {
             progress = (downloadedBytes * 100.0f) / static_cast<float>(totalBytes);
@@ -707,6 +924,14 @@ bool OTAComponent::installFromUrl(const String& url, const String& expectedSha25
         return false;
     }
 
+    // #454: recorded for the restart the component itself makes. With
+    // automatic reboot off the restart is a person's, and #436 leaves the
+    // checks after it as they were: the record is cleared, never kept stale.
+    if (config.autoReboot) {
+        recordInstall(url, fingerprint.toString());
+    } else {
+        recordInstall("", "");
+    }
     finalizeUpdateOperation("download", config.autoReboot);
     return true;
 }
@@ -768,6 +993,7 @@ bool OTAComponent::finalizeUpdateOperation(const String& source, bool autoReboot
     } else {
         transition(State::Idle, source + " complete");
         lastResult = kAppliedAwaitingReboot;
+        installAwaitingReboot = true;
         DLOG_I(LOG_OTA, "%s complete. Manual reboot required.", source.c_str());
     }
 

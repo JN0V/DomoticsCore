@@ -263,6 +263,20 @@ inline void MQTTComponent::disconnect() {
 
 inline void MQTTComponent::switchOff() {
     if (isConnected()) {
+        // Before the clean disconnection, after which the broker never sends
+        // the will: handed to the client now, since a queued one would wait
+        // for the next switch-on.
+        if (!switchOffTopic_.isEmpty()) {
+            if (mqttClient->publish(switchOffTopic_.c_str(),
+                                    reinterpret_cast<const uint8_t*>(switchOffPayload_.c_str()),
+                                    switchOffPayload_.length(), true)) {
+                stats.publishCount++;
+            } else {
+                stats.publishErrors++;
+                DLOG_W(LOG_MQTT, "Switch-off message to '%s' refused by the client",
+                       switchOffTopic_.c_str());
+            }
+        }
         disconnect();
     } else if (state == MQTTState::Connected) {
         // The broker dropped the link and loop() has not run since: the state
@@ -271,6 +285,17 @@ inline void MQTTComponent::switchOff() {
         announceConnectionLost();
     }
     config.enabled = false;
+    // Off says nothing old at switch-on: what waited for the link or the rate
+    // limit is dropped, and publish() queues nothing until switched on again.
+    dropQueue();
+}
+
+inline void MQTTComponent::dropQueue() {
+    if (messageQueue.empty()) return;
+    DLOG_I(LOG_MQTT, "MQTT off: %u queued message(s) dropped", (unsigned)messageQueue.size());
+    messageQueue.clear();
+    messageQueue.shrink_to_fit();
+    queuedBytes = 0;
 }
 
 inline void MQTTComponent::resetReconnect() {
@@ -314,23 +339,61 @@ inline bool MQTTComponent::rateLimitAllowsPublish() {
 
 inline bool MQTTComponent::enqueueMessage(const String& topic, const String& payload,
                                           uint8_t qos, bool retain) {
-    // Queue size guard (0 = unlimited)
-    if (config.maxQueueSize > 0 && messageQueue.size() >= config.maxQueueSize) {
-        DLOG_W(LOG_MQTT, "Message queue full (%u/%u), dropping message for '%s'",
-               (unsigned)messageQueue.size(), config.maxQueueSize, topic.c_str());
-        stats.publishErrors++;
-        return false;
-    }
-    // Counted in bytes too: a hundred large payloads exhaust an ESP8266's heap long before the count.
     const size_t cost = queueCost(topic, payload);
-    if (queuedBytes + cost > HAL::MQTT::kQueueByteBudget) {
-        DLOG_W(LOG_MQTT, "Message queue over its %u-byte budget (%u held), dropping message for '%s'",
-               (unsigned)HAL::MQTT::kQueueByteBudget, (unsigned)queuedBytes, topic.c_str());
+    const bool countFull = config.maxQueueSize > 0 && messageQueue.size() >= config.maxQueueSize;
+    // Counted in bytes too: a hundred large payloads exhaust an ESP8266's heap long before the count.
+    const bool bytesFull = queuedBytes + cost > HAL::MQTT::kQueueByteBudget;
+    if ((countFull || bytesFull) && !makeRoomFor(topic, payload, cost)) {
+        if (countFull) {
+            DLOG_W(LOG_MQTT, "Message queue full (%u/%u), dropping message for '%s'",
+                   (unsigned)messageQueue.size(), config.maxQueueSize, topic.c_str());
+        } else {
+            DLOG_W(LOG_MQTT, "Message queue over its %u-byte budget (%u held), dropping message for '%s'",
+                   (unsigned)HAL::MQTT::kQueueByteBudget, (unsigned)queuedBytes, topic.c_str());
+        }
         stats.publishErrors++;
         return false;
     }
-    messageQueue.push_back({topic, payload, qos, retain});
+    // Published while the link is down: may give way to a newer message (ADR 0001).
+    messageQueue.push_back({topic, payload, qos, retain, !isConnected()});
     queuedBytes += cost;
+    return true;
+}
+
+// A full queue lets go of messages published while the link was down, the
+// oldest first and as few as needed, so the latest reach the broker at return.
+// A message published with the link up never gives way; nor does anything for
+// a message that could never be sent. Nothing is removed unless enough can be.
+inline bool MQTTComponent::makeRoomFor(const String& topic, const String& payload, size_t cost) {
+    if (cost > HAL::MQTT::kQueueByteBudget) return false;
+    // connectInternal() sizes the client buffer to this at each connection.
+    if (packetLength(topic.c_str(), payload.length()) > MQTT_MAX_PACKET_SIZE) return false;
+
+    size_t count = messageQueue.size();
+    size_t bytes = queuedBytes;
+    size_t needed = 0;  // how many of the oldest offline messages must go
+    auto fits = [&]() {
+        return (config.maxQueueSize == 0 || count < config.maxQueueSize) &&
+               bytes + cost <= HAL::MQTT::kQueueByteBudget;
+    };
+    for (const auto& m : messageQueue) {
+        if (fits()) break;
+        if (!m.offline) continue;
+        count--;
+        bytes -= queueCost(m.topic, m.payload);
+        needed++;
+    }
+    if (!fits()) return false;
+
+    for (auto it = messageQueue.begin(); needed > 0 && it != messageQueue.end();) {
+        if (!it->offline) { ++it; continue; }
+        DLOG_W(LOG_MQTT, "Message queue full: '%s', published while the link was down, gives way to '%s'",
+               it->topic.c_str(), topic.c_str());
+        stats.publishErrors++;
+        queuedBytes -= queueCost(it->topic, it->payload);
+        it = messageQueue.erase(it);
+        needed--;
+    }
     return true;
 }
 
@@ -338,6 +401,14 @@ inline bool MQTTComponent::publish(const String& topic, const String& payload, u
     if (qos > 2) {
         DLOG_W(LOG_MQTT, "Invalid QoS %u for publish, clamping to 2", qos);
         qos = 2;
+    }
+
+    // Switched off: nothing is queued, or it would reach the broker, stale, at
+    // switch-on. A session the firmware opened itself with connect() while off
+    // still publishes, as before.
+    if (!config.enabled && !isConnected()) {
+        DLOG_D(LOG_MQTT, "MQTT off: message for '%s' not queued", topic.c_str());
+        return false;
     }
 
     // BUG-29: over the rate limit, defer rather than discard. This used to drop
@@ -523,6 +594,9 @@ inline void MQTTComponent::setConfig(const MQTTConfig& cfg) {
         DLOG_W(LOG_MQTT, "setConfig: preserving enabled=true for active connection");
         config.enabled = true;
     }
+    // Set to off with no live session (the link already lost, or never up):
+    // what waits in the queue would otherwise leave at switch-on.
+    if (!config.enabled) dropQueue();
     // BUG-8: Copy broker into persistent buffer. PubSubClient stores raw pointer.
     if (!config.broker.isEmpty()) {
         if (config.broker.length() >= sizeof(brokerBuffer_)) {

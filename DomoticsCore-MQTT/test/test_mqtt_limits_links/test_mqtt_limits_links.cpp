@@ -24,7 +24,7 @@ void tearDown() {
 // Config Limit Enforcement Tests
 // ============================================================================
 
-void test_mqtt_queue_rejects_when_full() {
+void test_mqtt_queue_full_offline_lets_the_oldest_go() {
     MQTTConfig cfg;
     cfg.broker = "test.local";
     cfg.maxQueueSize = 5;
@@ -34,8 +34,10 @@ void test_mqtt_queue_rejects_when_full() {
     for (int i = 0; i < 5; i++) {
         TEST_ASSERT_TRUE(mqtt.publish("topic", String(i)));
     }
-    // 6th should be rejected
-    TEST_ASSERT_FALSE(mqtt.publish("topic", "overflow"));
+    // The 6th, published while the link is down, is taken: the oldest gives way.
+    TEST_ASSERT_TRUE(mqtt.publish("topic", "overflow"));
+    TEST_ASSERT_EQUAL_size_t(5, mqtt.getQueuedMessageCount());
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(1, mqtt.getStatistics().publishErrors, "the one that gave way is counted");
     mqtt.shutdown();
 }
 
@@ -46,11 +48,17 @@ void test_mqtt_queue_unlimited_when_zero() {
     cfg.publishRateLimit = 0; // disable rate limit to test queue only
     MQTTComponent mqtt(cfg);
     mqtt.begin();
-    // No count limit: only the platform's byte budget stops the queue.
-    size_t accepted = 0;
-    while (accepted < 10000 && mqtt.publish("topic", String((int)accepted))) accepted++;
+    // No count limit: only the platform's byte budget bounds the queue, and
+    // offline the oldest give way to the newest rather than refusing them.
+    const size_t published = 1000;
+    for (size_t i = 0; i < published; i++) {
+        TEST_ASSERT_TRUE(mqtt.publish("topic", String((int)i)));
+    }
     TEST_ASSERT_GREATER_THAN(HAL::MQTT::kQueueByteBudget - 100, mqtt.getQueuedBytes());
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(1, mqtt.getStatistics().publishErrors, "refused once, by the byte budget");
+    TEST_ASSERT_LESS_OR_EQUAL(HAL::MQTT::kQueueByteBudget, mqtt.getQueuedBytes());
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(published - mqtt.getQueuedMessageCount(),
+                                     mqtt.getStatistics().publishErrors,
+                                     "each message that gave way is counted");
     mqtt.shutdown();
 }
 
@@ -445,7 +453,7 @@ int main() {
     UNITY_BEGIN();
 
     // Config limit enforcement tests
-    RUN_TEST(test_mqtt_queue_rejects_when_full);
+    RUN_TEST(test_mqtt_queue_full_offline_lets_the_oldest_go);
     RUN_TEST(test_mqtt_queue_unlimited_when_zero);
     RUN_TEST(test_mqtt_subscribe_rejects_at_limit);
     RUN_TEST(test_mqtt_subscribe_unlimited_when_zero);

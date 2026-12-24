@@ -157,12 +157,27 @@ private:
     bool pendingUrlForce = false;
     String pendingUrl;
     String pendingUrlSha256;
+    // A firmware was installed with automatic reboot off and waits a person's
+    // restart: a check from the update address (no manifest) installs nothing
+    // more until then (#436). Not kept across a restart.
+    bool installAwaitingReboot = false;
+    // #454: the firmware this boot runs, as the last install recorded it in
+    // non-volatile storage: the address it came from (empty for an upload)
+    // and a fingerprint of its bytes. Read once per boot, at the first need;
+    // an install during this boot writes the storage only, so the record
+    // describes the running firmware, never one still waiting its restart.
+    bool runningRecordLoaded = false;
+    String runningFromUrl;
+    String runningFingerprint;
 
     // Pluggable providers (unset by default)
     ManifestFetcher manifestFetcher = nullptr;
     Downloader downloader = nullptr;
 
     // Helpers
+    void loadRunningRecord();
+    void recordInstall(const String& url, const String& fingerprint);
+    bool fingerprintFromUrl(const String& url, String& outFingerprint);
     void scheduleNextCheck(uint32_t delayMs = 0);
     void transition(State nextState, const String& reason = "");
     bool shouldCheckNow() const;

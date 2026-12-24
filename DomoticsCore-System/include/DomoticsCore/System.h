@@ -499,15 +499,22 @@ private:
 #if __has_include(<DomoticsCore/MQTT.h>)
         auto* mqttComp = core.getComponent<Components::MQTTComponent>("MQTT");
         if (mqttComp && wifi) {
+            // MQTT switched off (in the page, or stored off) stays off: WiFi
+            // coming back is no reason to open a session the user closed.
+            // connect() itself still connects whoever calls it.
             core.getEventBus().subscribe(WifiEvents::EVENT_STA_CONNECTED, [mqttComp](const void* payload) {
                 if (payload && *static_cast<const bool*>(payload)) {
+                    if (!mqttComp->getConfig().enabled) {
+                        DLOG_I(LOG_SYSTEM, "📶 WiFi connected, MQTT switched off → no connection");
+                        return;
+                    }
                     DLOG_I(LOG_SYSTEM, "📶 WiFi connected → triggering MQTT connection");
                     mqttComp->connect();
                 }
             });
             DLOG_I(LOG_SYSTEM, "✓ WiFi → MQTT orchestration configured");
 
-            if (wifi->isSTAConnected()) {
+            if (wifi->isSTAConnected() && mqttComp->getConfig().enabled) {
                 DLOG_I(LOG_SYSTEM, "📶 WiFi already connected → triggering MQTT");
                 mqttComp->connect();
             }

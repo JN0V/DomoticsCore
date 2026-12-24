@@ -299,6 +299,7 @@ struct WebUIContext {
     bool realTime = false;          // Enable real-time updates
     int updateInterval = 5000;      // Update interval in ms
     bool alwaysInteractive = false; // If true, controls are always enabled (bypassing Settings lock)
+    bool saveTogether = false;      // If true, the page sends a save of the card in one request (field "save")
 
     // Constructors
     WebUIContext() = default;
@@ -323,7 +324,8 @@ struct WebUIContext {
           customHtml(other.customHtml), customCss(other.customCss), customJs(other.customJs),
           customHtmlPtr(other.customHtmlPtr), customCssPtr(other.customCssPtr), customJsPtr(other.customJsPtr),
           fields(other.fields), apiEndpoint(other.apiEndpoint), realTime(other.realTime),
-          updateInterval(other.updateInterval), alwaysInteractive(other.alwaysInteractive) {}
+          updateInterval(other.updateInterval), alwaysInteractive(other.alwaysInteractive),
+          saveTogether(other.saveTogether) {}
 
     // Copy assignment - preserves hybrid state
     WebUIContext& operator=(const WebUIContext& other) {
@@ -348,6 +350,7 @@ struct WebUIContext {
             realTime = other.realTime;
             updateInterval = other.updateInterval;
             alwaysInteractive = other.alwaysInteractive;
+            saveTogether = other.saveTogether;
         }
         return *this;
     }
@@ -384,6 +387,16 @@ struct WebUIContext {
         return *this;
     }
     
+    /**
+     * The page sends what one Save of this settings card changed in one
+     * request: field "save", its value a JSON object of each changed field's
+     * name and value. The provider takes them together or refuses them all.
+     */
+    WebUIContext& withSaveTogether(bool together = true) {
+        saveTogether = together;
+        return *this;
+    }
+
     WebUIContext& withPriority(int p) {
         priority = p;
         return *this;

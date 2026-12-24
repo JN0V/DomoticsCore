@@ -119,6 +119,13 @@ private:
     bool rescueWarned_ = false;              // the "no valid AP password" warning, once an outage
     bool rescueAttemptDue_ = false;          // new settings saved through the rescue AP: try them now
     uint32_t lastAttemptAt_ = 0;             // when the last station attempt started (getMillis)
+    String lastAttemptSsid_;                 // the name and password of that attempt
+    String lastAttemptPassword_;
+
+    // A network saved from a page in one save (saveSTASettings()): set at
+    // once, stored and tried by the next loop(), after the save's mode update.
+    bool staSettingsDue_ = false;
+    uint32_t staSettingsAt_ = 0;             // when that save came (getMillis)
     
 public:
     /**
@@ -199,19 +206,12 @@ public:
         
         // Deferred mode update: runs after HTTP response is sent and TCP freed,
         // giving ~500-1000B more heap than during request handling.
+        bool modeUpdated = false;
         if (pendingModeUpdate_) {
             pendingModeUpdate_ = false;
+            modeUpdated = true;
             DLOG_I(LOG_WIFI, "Executing deferred WiFi mode update (heap: %u)", (unsigned)HAL::Platform::getFreeHeap());
             updateWifiMode();
-        }
-        
-        // Deferred config save: NVS writes deferred from HTTP handler to avoid OOM.
-        // Runs after HTTP response sent → TCP buffers freed → more heap available.
-        if (pendingConfigSave_ && configSaveCallback_) {
-            pendingConfigSave_ = false;
-            WifiConfig cfg = getConfig();
-            configSaveCallback_(cfg);
-            DLOG_I(LOG_WIFI, "Deferred config save complete (heap: %u)", (unsigned)HAL::Platform::getFreeHeap());
         }
         
         // STA fallback timer: check if STA connected or timed out (§X: NonBlockingDelay)
@@ -265,6 +265,25 @@ public:
             }
         }
         
+        // A network saved from a page: stored, and tried at once when the
+        // station is wanted. In the loop after the mode update of the same
+        // save: a station that update reports connected (the STA fallback
+        // timer above) is read, at this loop's event dispatch, as the one
+        // before the attempt, never as the network saved.
+        if (staSettingsDue_ && !modeUpdated) {
+            staSettingsDue_ = false;
+            applySTASettings();
+        }
+
+        // Deferred config save: NVS writes deferred from HTTP handler to avoid OOM.
+        // Runs after HTTP response sent → TCP buffers freed → more heap available.
+        if (pendingConfigSave_ && configSaveCallback_) {
+            pendingConfigSave_ = false;
+            WifiConfig cfg = getConfig();
+            configSaveCallback_(cfg);
+            DLOG_I(LOG_WIFI, "Deferred config save complete (heap: %u)", (unsigned)HAL::Platform::getFreeHeap());
+        }
+
         // Before the AP-mode return below: a scan started while provisioning has
         // no configured SSID, and would otherwise never be harvested.
         pollScanCompletion();
@@ -489,6 +508,17 @@ public:
     
     bool isConnectionInProgress() const {
         return isConnecting;
+    }
+
+    /**
+     * @brief Whether the last station attempt this component started used
+     * this name and password. A station can report connected with no attempt
+     * on its current settings (still on the network it was on when they
+     * changed): this tells a connection to them from that one.
+     */
+    bool lastAttemptUsed(const String& attemptSsid, const String& attemptPassword) const {
+        return !lastAttemptSsid_.isEmpty() && lastAttemptSsid_ == attemptSsid &&
+               lastAttemptPassword_ == attemptPassword;
     }
     
     String getDetailedStatus() const {
@@ -757,6 +787,29 @@ public:
                ssid.c_str(), enable, (unsigned)HAL::Platform::getFreeHeap());
     }
 
+    /**
+     * @brief Set the station's network as one save from a page holds it.
+     * @param newSsid The network name; never empty (the page refuses it).
+     * @param newPassword The password typed in the save, or nullptr when none
+     * was: then the same name keeps its password, and a new name is an open
+     * network (the old network's password does not follow it).
+     * Lightweight: set at once; the next loop() stores the configuration and,
+     * when the station is wanted, leaves the network it is on and tries this
+     * one; while the rescue AP is open, the AP stays open beside the attempt
+     * and closes when the network answers. A later save replaces it whole.
+     */
+    void saveSTASettings(const String& newSsid, const String* newPassword) {
+        if (newPassword) password = *newPassword;
+        else if (newSsid != ssid) password = "";
+        ssid = newSsid;
+        staSettingsDue_ = true;
+        staSettingsAt_ = HAL::Platform::getMillis();
+        DLOG_I(LOG_WIFI, "STA network saved: '%s' (heap: %u)", ssid.c_str(), (unsigned)HAL::Platform::getFreeHeap());
+    }
+
+    /// True from a page's save of the station's network until loop() takes it.
+    bool isSTASettingsApplyPending() const { return staSettingsDue_; }
+
     // Lightweight STA switch — flips the enable flags only and keeps the
     // configured network name and password (nothing allocated).
     void setSTAEnabled(bool enable) {
@@ -931,6 +984,34 @@ public:
     }
 
 private:
+    // The station's settings saved from a page: stored, and tried now when the
+    // station is wanted (see saveSTASettings()).
+    void applySTASettings() {
+        if (ssid.isEmpty()) return;
+        pendingConfigSave_ = true;
+        if (!wifiEnabled) {
+            DLOG_I(LOG_WIFI, "WiFi settings stored; the station is off, not tried");
+            return;
+        }
+        shouldConnect = true;
+        // An attempt started since the save (the rescue AP's, at the save's
+        // mode update) already holds these settings: it is left to finish.
+        if ((isConnecting || HAL::WiFiHAL::isConnected()) &&
+            (int32_t)(lastAttemptAt_ - staSettingsAt_) >= 0) {
+            return;
+        }
+        isConnecting = false;
+        HAL::WiFiHAL::disconnect();   // the station only: an AP beside it stays
+        reconnectTimer.reset();
+        if (rescueAPOpen_) {
+            // Tried by loop() beside the rescue AP, which closes once connected
+            rescueAttemptDue_ = true;
+            return;
+        }
+        DLOG_I(LOG_WIFI, "Trying the new WiFi settings: %s", ssid.c_str());
+        startConnection();
+    }
+
     /**
      * @brief The rescue access point, run from loop() when an SSID is configured.
      *
@@ -1126,6 +1207,8 @@ private:
         isConnecting = true;
         connectionStartTime = HAL::Platform::getMillis();
         lastAttemptAt_ = connectionStartTime;
+        lastAttemptSsid_ = ssid;
+        lastAttemptPassword_ = password;
         connectionTimer.reset();
     }
     

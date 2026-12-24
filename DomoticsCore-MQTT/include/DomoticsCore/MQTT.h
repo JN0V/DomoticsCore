@@ -115,7 +115,11 @@ struct MQTTConfig {
     uint32_t maxReconnectDelay = 30000;     ///< Maximum reconnection delay (ms)
     
     // Publishing
-    uint16_t maxQueueSize = 100;            ///< Max queued messages when offline (0 = unlimited). Tumbling window.
+    /// Max queued messages (0 = no count limit; the platform's byte budget still
+    /// applies). Full while the link is down, the oldest messages published
+    /// while it was down give way to the newest; messages published with the
+    /// link up never do, and a queue full of those refuses the newest.
+    uint16_t maxQueueSize = 100;
     uint8_t publishRateLimit = 10;          ///< Max messages per second (0 = unlimited). Tumbling 1s window.
 
     // Subscriptions
@@ -226,8 +230,30 @@ public:
      * Clears config.enabled and leaves the Connected state even when the
      * broker has already dropped the link and loop() has not noticed it yet,
      * so neither setConfig() nor the reconnection in loop() brings it back.
+     * A live session first sends the switch-off message, if one is set (see
+     * setSwitchOffMessage()), retained and straight to the client: a clean
+     * disconnection makes the broker drop the Last Will, so nothing else
+     * would tell a subscriber the device left.
+     * The publish queue is emptied: what waited for the link or for the rate
+     * limit is dropped, never sent at the next switch-on.
      */
     void switchOff();
+
+    /**
+     * @brief Message switchOff() sends, retained, before leaving a live session
+     * Sent straight to the client, never queued: a message queued after the
+     * disconnection would only leave at the next switch-on. Only switchOff()
+     * sends it; disconnect(), a session reopened for a changed setting, and a
+     * link the broker already dropped do not. An empty topic sends nothing
+     * (the default). HomeAssistant sets its availability topic and `offline`.
+     * @param topic Topic to publish on
+     * @param payload Payload to publish
+     */
+    void setSwitchOffMessage(const String& topic, const String& payload) {
+        switchOffTopic_ = topic;
+        switchOffPayload_ = payload;
+    }
+    const String& getSwitchOffTopic() const { return switchOffTopic_; }
     
     /**
      * @brief Reset reconnection and enable auto-retry
@@ -268,7 +294,13 @@ public:
      * @param payload Message payload
      * @param qos Quality of Service level (0, 1, 2)
      * @param retain Retain message flag
-     * @return true if published successfully
+     * @return true if published or queued, including when a full queue made
+     *         room by letting go of older messages published while the link
+     *         was down (each counted in publishErrors and named in a warning).
+     *         False when refused: a full queue with no such message to let go,
+     *         a packet over the client buffer, or MQTT switched off
+     *         (config.enabled false) with no live session, when nothing is
+     *         queued so that nothing stale leaves at switch-on.
      */
     bool publish(const String& topic, const String& payload, uint8_t qos = 0, bool retain = false);
 
@@ -339,6 +371,8 @@ public:
     
     /**
      * @brief Set configuration
+     * A configuration set to off with no live session empties the publish
+     * queue, as switchOff() does; a live session keeps enabled=true, and its queue.
      * @param cfg New configuration
      */
     void setConfig(const MQTTConfig& cfg);
@@ -417,6 +451,8 @@ private:
     const char* clientCa_;        ///< The CA mqttClient was built with
     bool lossUnseen_ = false;     ///< mqtt/disconnected was published, no dispatch has delivered it yet
     bool reopenPending_ = false;  ///< A session setting changed while connected
+    String switchOffTopic_;       ///< see setSwitchOffMessage()
+    String switchOffPayload_;
 
     // State management
     MQTTState state;
@@ -442,6 +478,7 @@ private:
         String payload;
         uint8_t qos;
         bool retain;
+        bool offline;  ///< Published while the link was down: may give way to a newer message
     };
     std::vector<QueuedMessage> messageQueue;
     size_t queuedBytes = 0;  // what messageQueue holds, against HAL::MQTT::kQueueByteBudget
@@ -460,6 +497,8 @@ private:
     void announceConnectionLost();
     void resendLostAnnouncement();
     void processMessageQueue();
+    /** @brief Empty the publish queue: MQTT is off, nothing waiting may leave at switch-on. */
+    void dropQueue();
     /**
      * @brief Advance the tumbling window and report whether a publish may go out now.
      *
@@ -475,6 +514,17 @@ private:
      * on the wire yet, and counting here would count the message twice.
      */
     bool enqueueMessage(const String& topic, const String& payload, uint8_t qos, bool retain);
+    /**
+     * @brief Let the oldest messages published while the link was down go, as
+     *        few as needed for this one to fit in the count and the byte budget.
+     *
+     * Each one let go is counted in publishErrors and named in a warning.
+     * Removes nothing, and answers false, when not enough of them can go, or
+     * when the message could never be sent (over the byte budget, or over the
+     * client buffer of MQTT_MAX_PACKET_SIZE). Messages published with the link
+     * up never give way.
+     */
+    bool makeRoomFor(const String& topic, const String& payload, size_t cost);
     /** @brief Hands one message to the client and counts it; the caller has checked the socket. */
     bool writeNow(const String& topic, const String& payload, bool retain);
     /** @brief The packet PubSubClient builds: 5-byte header, 2-byte topic length, topic, payload. */

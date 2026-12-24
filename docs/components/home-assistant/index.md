@@ -15,7 +15,7 @@ judged-in-parts: 0abd34b
 
 DomoticsCore-HomeAssistant is the Home Assistant MQTT Discovery integration component for the DomoticsCore IoT framework. It provides automatic entity registration, state management, and command handling for ESP32/ESP8266 devices via the HA MQTT Discovery protocol.
 
-**Architecture:** Header-only library; publishing and subscribing go through the EventBus.
+**Architecture:** Header-only library; publishing and subscribing go through the EventBus. To keep the availability topic and the MQTT Last Will in line, the component also fetches the `MQTTComponent` from the registry (`getComponent("MQTT")`) and calls it directly: `getConfig()`, `setConfig()`, `setLwtTopicOwned()`, `isConnected()`, `disconnect()` and `connect()`.
 
 **v2.0.0 Breaking Change:** Per-entity callbacks removed. All commands are now delivered via the `ha/command` EventBus event carrying an `HACommandEvent` struct.
 
@@ -82,7 +82,7 @@ DomoticsCore-HomeAssistant is the Home Assistant MQTT Discovery integration comp
 | Dependency | Version | Purpose |
 |------------|---------|---------|
 | DomoticsCore-Core | >= 1.4.0 | IComponent, EventBus, Logger |
-| DomoticsCore-MQTT | >= 1.4.0 | MQTT event structures |
+| DomoticsCore-MQTT | >= 1.4.0 | MQTT event structures; `MQTTComponent` for the Last Will |
 | ArduinoJson | ^7.0.0 | JSON serialization |
 | DomoticsCore-WebUI | optional | Required only for `HomeAssistantWebUI` |
 
