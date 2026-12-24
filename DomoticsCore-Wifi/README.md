@@ -65,6 +65,7 @@ if (webui && wifi) {
 Integration tips:
 - Combine with `DomoticsCore-Storage` to persist WiFi credentials; listen for storage events to reapply.
 - Register the optional WebUI provider wrapper (`WifiWebUI`) via `registerProviderWithComponent()` to keep networking logic decoupled from UI.
+- A network name or password saved from the WiFi page is tried and stored a few seconds after the save, with or without the "Connect to Network" tick (unticked: stored, not tried). A new name alone is joined as an open network: the old password does not follow it. The device leaves the network it is on, so a page reached through it is lost.
 
 ## Platform Notes
 
