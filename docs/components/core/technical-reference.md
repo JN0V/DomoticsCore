@@ -1,7 +1,7 @@
 <!-- workline
 sources: [DomoticsCore-Core/include/DomoticsCore/ArduinoJsonString.h, DomoticsCore-Core/include/DomoticsCore/AuthDelay.h, DomoticsCore-Core/include/DomoticsCore/ComponentConfig.h, DomoticsCore-Core/include/DomoticsCore/ComponentRegistry.h, DomoticsCore-Core/include/DomoticsCore/Core.h, DomoticsCore-Core/include/DomoticsCore/CoreLog_ESP32.h, DomoticsCore-Core/include/DomoticsCore/CoreLog_ESP8266.h, DomoticsCore-Core/include/DomoticsCore/CoreLog_HAL.h, DomoticsCore-Core/include/DomoticsCore/CoreLog_Stub.h, DomoticsCore-Core/include/DomoticsCore/EventBus.h, DomoticsCore-Core/include/DomoticsCore/Events.h, DomoticsCore-Core/include/DomoticsCore/Filesystem_ESP32.h, DomoticsCore-Core/include/DomoticsCore/Filesystem_ESP8266.h, DomoticsCore-Core/include/DomoticsCore/Filesystem_HAL.h, DomoticsCore-Core/include/DomoticsCore/Filesystem_Stub.h, DomoticsCore-Core/include/DomoticsCore/FlightRecorder.h, DomoticsCore-Core/include/DomoticsCore/IComponent.h, DomoticsCore-Core/include/DomoticsCore/Logger.h, DomoticsCore-Core/include/DomoticsCore/MemoryManager.h, DomoticsCore-Core/include/DomoticsCore/Platform_Arduino.h, DomoticsCore-Core/include/DomoticsCore/Platform_ESP32.h, DomoticsCore-Core/include/DomoticsCore/Platform_ESP8266.h, DomoticsCore-Core/include/DomoticsCore/Platform_HAL.h, DomoticsCore-Core/include/DomoticsCore/Platform_Stub.h, DomoticsCore-Core/include/DomoticsCore/StringParse.h, DomoticsCore-Core/include/DomoticsCore/Testing/HeapTracker.h, DomoticsCore-Core/include/DomoticsCore/Testing/HeapTracker_HAL.h, DomoticsCore-Core/include/DomoticsCore/Testing/HeapTracker_Native.h, DomoticsCore-Core/include/DomoticsCore/Timer.h, DomoticsCore-Core/src/Core.cpp, DomoticsCore-Core/src/FlightRecorder.cpp, DomoticsCore-Core/src/IComponent.cpp]
 checked: b6830c4
-judged: 6f02f00
+judged: 84e19c0
 verified: agent:documentalist
 -->
 # DomoticsCore-Core -- Technical Reference
@@ -60,7 +60,7 @@ struct CoreConfig {
 | **setConfiguration** | `void setConfiguration(const CoreConfig& cfg)` | Replaces config (before `begin()`). |
 | **getDeviceId** | `String getDeviceId() const` | Returns the device ID (auto-generated if not provided). |
 | **getDeviceName** | `String getDeviceName() const` | Returns the device name. |
-| **addComponent** | `template<T> bool addComponent(std::unique_ptr<T> component)` | Registers a component. `T` must derive from `IComponent`. Static-asserted at compile time. Returns `false` on duplicate name. |
+| **addComponent** | `template<T> bool addComponent(std::unique_ptr<T> component)` | Registers a component. `T` must derive from `IComponent`. Static-asserted at compile time. Returns `false` on duplicate name. Added after `begin()`, the component begins on the next `loop()`, then loops and shuts down like the others; `false` then also when a required dependency is not registered. |
 | **getComponent** | `IComponent* getComponent(const String& name)` | Returns raw pointer to component by name, or `nullptr`. |
 | **getComponent\<T\>** | `template<T> T* getComponent(const String& name)` | Returns component cast to `T*`, or `nullptr`. |
 | **getComponentCount** | `size_t getComponentCount() const` | Number of registered components. |
@@ -166,10 +166,10 @@ Owns all registered components (via `std::unique_ptr`), resolves dependencies, a
 
 | Method | Signature | Description |
 |--------|-----------|-------------|
-| **registerComponent** | `bool registerComponent(std::unique_ptr<IComponent> component)` | Register a component. Injects registry pointer immediately. Returns `false` on null or duplicate name. Notifies lifecycle listeners. |
+| **registerComponent** | `bool registerComponent(std::unique_ptr<IComponent> component)` | Register a component. Injects registry pointer immediately. Returns `false` on null or duplicate name. Notifies lifecycle listeners. After `initializeAll()` the component is queued in `pendingStart` and begins at the start of the next `loopAll()`; it is refused (`false`) when a required dependency is not registered. |
 | **initializeAll** | `ComponentStatus initializeAll()` | Resolves dependency order, then calls `begin()` on each component in order. Injects EventBus and Core before each `begin()`. Publishes `component/ready` after each and `system/ready` after all. Calls `onComponentsReady()` and `afterAllComponentsReady()` hooks. |
-| **loopAll** | `void loopAll()` | Calls `loop()` on each active component in initialization order, then `eventBus.poll()`. |
-| **shutdownAll** | `void shutdownAll()` | Publishes `shutdown/start`, polls EventBus, then shuts down components in **reverse** initialization order. Cleans up EventBus subscriptions per component. |
+| **loopAll** | `void loopAll()` | First begins the components added after `initializeAll()` (dependencies first, appended to the initialization order), then calls `loop()` on each active component in initialization order, then `eventBus.poll()`. |
+| **shutdownAll** | `void shutdownAll()` | Publishes `shutdown/start`, polls EventBus, then shuts down components in **reverse** initialization order, polling the EventBus again after each one. Cleans up EventBus subscriptions per component. |
 | **removeComponent** | `bool removeComponent(const String& name)` | Shuts down (if active), notifies listeners, removes from all internal containers. |
 | **getAllComponents** | `std::vector<IComponent*> getAllComponents() const` | Returns raw pointers to all registered components. |
 | **getComponent** | `IComponent* getComponent(const String& name)` | Lookup by name; returns `nullptr` if not found. |
@@ -199,6 +199,7 @@ public:
 | `components` | `std::vector<std::unique_ptr<IComponent>>` | Ownership of all components. |
 | `componentMap` | `std::map<String, IComponent*>` | Name-to-pointer lookup. |
 | `initializationOrder` | `std::vector<IComponent*>` | Topologically sorted order. |
+| `pendingStart` | `std::vector<IComponent*>` | Components registered after `initializeAll()`, waiting for their start on the next `loopAll()`. |
 | `listeners` | `std::vector<IComponentLifecycleListener*>` | Lifecycle observers. |
 | `eventBus` | `EventBus` | Shared event bus instance. |
 | `core_` | `Core*` | Injected Core reference. |
@@ -820,6 +821,7 @@ This header provides ArduinoJson 7 converter functions for the stub `String` cla
 
 - **When to include:** After `ArduinoJson.h`, only when building with `Platform_Stub.h` (native tests).
 - **On real Arduino platforms:** This header is a no-op (guarded by `#if !defined(ARDUINO)`), because Arduino's native `String` class is already supported by ArduinoJson.
+- **Reading a `String`:** `canConvertFromJson` accepts a string only, so a missing key falls back to the default of `doc[k] | String(dflt)`; `convertFromJson` serializes a non-string value, as on the boards: `null` reads `"null"`.
 
 ---
 
@@ -884,9 +886,10 @@ Defined in `DomoticsCore/Events.h` (`DomoticsCore::Events` namespace):
 |----------|-------------|---------|------|
 | `EVENT_COMPONENT_READY` | `"component/ready"` | `const char*` (component name) | After each component's `begin()` succeeds |
 | `EVENT_COMPONENT_ERROR` | `"component/error"` | -- | Available for components to signal errors |
-| `EVENT_SYSTEM_READY` | `"system/ready"` | `String("")` | After all components initialized |
+| `EVENT_SYSTEM_READY` | `"system/ready"` | -- | After all components initialized |
 | `EVENT_SYSTEM_REBOOT` | `"system/reboot"` | -- | Before system reboot |
-| `EVENT_SHUTDOWN_START` | `"shutdown/start"` | `String("")` | Before shutdown sequence begins |
+| `EVENT_SHUTDOWN_START` | `"shutdown/start"` | -- | Before shutdown sequence begins |
+| `EVENT_WIFI_AP_ENABLED` | `"wifi/ap/enabled"` | `bool` (AP enabled) | Published by DomoticsCore-Wifi, subscribed by DomoticsCore-WebUI |
 
 Component-specific events are defined in their respective libraries (e.g., `WifiEvents.h`, `MQTTEvents.h`).
 
