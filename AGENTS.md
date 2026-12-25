@@ -30,8 +30,17 @@ not on the host:
   only (FreeRTOS tasks, `xTaskCreate`, mutexes, `esp_*` calls, a second
   core: the ESP32-C3 has one) used without a guard for the other; a
   buffer sized for the ESP32's heap that the ESP8266 cannot hold. A
-  platform `#ifdef` belongs in a HAL file only (`Platform_HAL.h`,
-  `Filesystem_HAL.h` and the `Platform_*.h` they dispatch to).
+  platform `#if` or `#ifdef` (`ESP32`, `ESP8266`, `ARDUINO_ARCH_*`,
+  `DOMOTICS_PLATFORM_*`) belongs in a HAL file only, as principle IX
+  of the constitution says: a `*_HAL.h` routing header, Core's or a
+  component's own (`Platform_HAL.h`, `Wifi_HAL.h`, OTA's
+  `InstallRecord_HAL.h`…), and the per-platform files it dispatches
+  to (`*_ESP32.h`, `*_ESP8266.h`, `*_Stub.h`). A component's other
+  headers, its `.cpp` and its examples call the HAL, or test a
+  feature macro the HAL defines (`DOMOTICS_WIFI_HAS_WRONG_PASSWORD`),
+  never the platform. Not a defect: a test or an on-device probe; a
+  HAL definition the linker needs once (RTC storage, a crash hook)
+  in a `.cpp`, as in `FlightRecorder.cpp`.
 - **Blocking calls in `loop()`**: `delay()`, a busy wait, a network or
   flash call with no timeout, a `while` waiting on a peer; on ESP8266 a
   loop that never yields trips the watchdog, and `delay()` or `yield()`
