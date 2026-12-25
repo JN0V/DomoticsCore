@@ -4,6 +4,8 @@
  */
 
 #include <unity.h>
+#include <string>
+#include <cstring>
 #include "../webui_test_support.h"
 
 void setUp() {}
@@ -488,6 +490,146 @@ void test_webui_config_truncation() {
     TEST_ASSERT_EQUAL_STRING("OK", config.deviceName);
 }
 
+// ============================================================================
+// Settings card: a username or password longer than the device keeps is
+// refused, never cut and saved.
+//
+// The device keeps 48 bytes for the password and 32 for the username, one of
+// them for the end mark: 47 and 31 bytes at most. A letter with an accent
+// ("é", two bytes in UTF-8) counts for two.
+// At login the server compares the typed password with config.password
+// (request->authenticate(config.username, config.password)). So "the
+// previous one still opens the page" means config.password still holds the
+// previous value, and "the page opens" means it holds the saved value whole.
+// ============================================================================
+
+// A value made of `count` copies of `unit` (one byte "a", or two bytes "é").
+static String repeated(const char* unit, size_t count) {
+    std::string s;
+    for (size_t i = 0; i < count; ++i) s += unit;
+    return String(s.c_str());
+}
+
+/*
+ * Long password refused
+ * Given the settings card, with the password "s3cret" saved,
+ * When I save a password of 48 characters,
+ * Then the page says it is too long and gives the limit of 47,
+ *      and the previous password still opens the page.
+ *
+ * Clauses and the assertions that catch them:
+ * - Given a previous password: applySetting("password", "s3cret") saved first.
+ * - refused: applySetting returns false (today true, and 47 bytes stored).
+ * - the page says it: err is set.
+ * - gives the limit of 47: err holds "47".
+ * - the previous password still opens: password is still "s3cret", not cut
+ *   and not the 48-character value.
+ * - the limit is in bytes: 24 "é" (24 letters, 48 bytes) refused the same way.
+ * - far over the limit (60, the issue's example) refused too.
+ * Cheapest wrong change: refuse with a message that leaves out the limit,
+ * caught by the "47" check; or set err but still store, caught by the
+ * password check.
+ */
+void test_webui_config_refuses_a_password_over_47_bytes() {
+    WebUIConfig c;
+    const char* err = nullptr;
+    TEST_ASSERT_TRUE(c.applySetting("password", "s3cret", err));
+
+    const String tooLong = repeated("a", 48);
+    TEST_ASSERT_EQUAL_UINT(48, tooLong.length());
+    TEST_ASSERT_FALSE(c.applySetting("password", tooLong, err));
+    TEST_ASSERT_NOT_NULL(err);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(err, "47"), err);
+    TEST_ASSERT_EQUAL_STRING("s3cret", c.password);
+
+    err = nullptr;
+    TEST_ASSERT_FALSE(c.applySetting("password", repeated("a", 60), err));
+    TEST_ASSERT_NOT_NULL(err);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(err, "47"), err);
+    TEST_ASSERT_EQUAL_STRING("s3cret", c.password);
+
+    err = nullptr;
+    const String accented = repeated("\xC3\xA9", 24);  // 24 x "é" = 48 bytes
+    TEST_ASSERT_EQUAL_UINT(48, accented.length());
+    TEST_ASSERT_FALSE(c.applySetting("password", accented, err));
+    TEST_ASSERT_NOT_NULL(err);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(err, "47"), err);
+    TEST_ASSERT_EQUAL_STRING("s3cret", c.password);
+}
+
+/*
+ * Longest password accepted
+ * Given a password of 47 characters,
+ * When I save it and log in with it,
+ * Then the page opens.
+ *
+ * Clauses and the assertions that catch them:
+ * - saved: applySetting returns true, err left unset.
+ * - log in with it opens: config.password equals the 47 characters whole
+ *   (login compares against it).
+ * - the bound is 47 bytes: 23 "é" and one "a" (47 bytes) accepted and kept whole.
+ * Cheapest wrong change: refusing at 47 instead of 48 (an off-by-one),
+ * caught by the true return.
+ */
+void test_webui_config_accepts_a_password_of_47_bytes() {
+    WebUIConfig c;
+    const char* err = nullptr;
+    const String longest = repeated("a", 47);
+    TEST_ASSERT_TRUE(c.applySetting("password", longest, err));
+    TEST_ASSERT_NULL(err);
+    TEST_ASSERT_EQUAL_STRING(longest.c_str(), c.password);
+
+    const String accented = repeated("\xC3\xA9", 23) + String("a");  // 47 bytes
+    TEST_ASSERT_EQUAL_UINT(47, accented.length());
+    TEST_ASSERT_TRUE(c.applySetting("password", accented, err));
+    TEST_ASSERT_NULL(err);
+    TEST_ASSERT_EQUAL_STRING(accented.c_str(), c.password);
+}
+
+/*
+ * Long username refused
+ * Given a username of 32 characters (the username "bench" saved before),
+ * When I save it,
+ * Then the page says it is too long and gives the limit of 31,
+ *      and the previous username still works.
+ *
+ * Clauses and the assertions that catch them:
+ * - Given a previous username: applySetting("username", "bench") saved first.
+ * - refused: applySetting returns false (today true, cut to 31).
+ * - the page says it: err is set.
+ * - gives the limit of 31: err holds "31".
+ * - the previous username still works: username is still "bench".
+ * - the limit is in bytes: 16 "é" (32 bytes) refused the same way.
+ * - the bound is 31, not lower: 31 characters accepted and kept whole.
+ * Cheapest wrong change: refusing every long value at a lower bound,
+ * caught by the 31-character acceptance.
+ */
+void test_webui_config_refuses_a_username_over_31_bytes() {
+    WebUIConfig c;
+    const char* err = nullptr;
+    TEST_ASSERT_TRUE(c.applySetting("username", "bench", err));
+
+    const String tooLong = repeated("u", 32);
+    TEST_ASSERT_FALSE(c.applySetting("username", tooLong, err));
+    TEST_ASSERT_NOT_NULL(err);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(err, "31"), err);
+    TEST_ASSERT_EQUAL_STRING("bench", c.username);
+
+    err = nullptr;
+    const String accented = repeated("\xC3\xA9", 16);  // 16 x "é" = 32 bytes
+    TEST_ASSERT_EQUAL_UINT(32, accented.length());
+    TEST_ASSERT_FALSE(c.applySetting("username", accented, err));
+    TEST_ASSERT_NOT_NULL(err);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(err, "31"), err);
+    TEST_ASSERT_EQUAL_STRING("bench", c.username);
+
+    err = nullptr;
+    const String longest = repeated("u", 31);
+    TEST_ASSERT_TRUE(c.applySetting("username", longest, err));
+    TEST_ASSERT_NULL(err);
+    TEST_ASSERT_EQUAL_STRING(longest.c_str(), c.username);
+}
+
 int main() {
     UNITY_BEGIN();
 
@@ -541,6 +683,11 @@ int main() {
 
     // WebUIConfig char[] optimization tests (Phase 1)
     RUN_TEST(test_webui_config_truncation);
+
+    // Settings card: username and password limits
+    RUN_TEST(test_webui_config_refuses_a_password_over_47_bytes);
+    RUN_TEST(test_webui_config_accepts_a_password_of_47_bytes);
+    RUN_TEST(test_webui_config_refuses_a_username_over_31_bytes);
 
     return UNITY_END();
 }
