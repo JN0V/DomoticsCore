@@ -583,7 +583,7 @@ These private methods of `OTAComponent` are documented for maintainers and AI ag
 
 | Method | Signature | Purpose |
 |--------|-----------|---------|
-| `scheduleNextCheck` | `void scheduleNextCheck(uint32_t delayMs = 0)` | Sets `nextCheckMillis` for periodic auto-check. Uses `config.checkIntervalMs` if `delayMs` is 0. No-op if both are 0. |
+| `scheduleNextCheck` | `void scheduleNextCheck(uint32_t delayMs = 0)` | Records when the next periodic auto-check was scheduled and its delay (`checkScheduledMillis`, `checkDelayMillis`); the check is due once the elapsed time reaches the delay, so it holds across the `millis()` wrap. Uses `config.checkIntervalMs` if `delayMs` is 0. No-op if both are 0. |
 | `transition` | `void transition(State next, const String& reason = "")` | Changes state, resets `stateChangeMillis` and `lastProgressPublishMillis`, logs the transition. |
 | `shouldCheckNow` | `bool shouldCheckNow() const` | Returns `true` if `checkIntervalMs > 0` and the timer has elapsed. |
 | `performCheck` | `bool performCheck(bool force)` | Orchestrates manifest fetch, version comparison, and `installFromUrl`. |

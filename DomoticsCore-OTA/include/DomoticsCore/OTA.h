@@ -136,7 +136,8 @@ private:
     State state = State::Idle;
     unsigned long stateChangeMillis = 0;
     unsigned long lastProgressPublishMillis = 0;
-    unsigned long nextCheckMillis = 0;
+    unsigned long checkScheduledMillis = 0;  //!< When the next check was scheduled
+    unsigned long checkDelayMillis = 0;      //!< Its delay from then (wrap-safe, unlike a due time)
     float progress = 0.0f;
     size_t downloadedBytes = 0;
     size_t totalBytes = 0;

@@ -95,7 +95,9 @@ void OTAComponent::transition(State nextState, const String& reason) {
 
 bool OTAComponent::shouldCheckNow() const {
     if (config.checkIntervalMs == 0) return false;
-    return HAL::Platform::getMillis() >= nextCheckMillis;
+    // Elapsed time since the check was scheduled: unsigned subtraction
+    // stays right across the wrap of the millisecond counter.
+    return HAL::Platform::getMillis() - checkScheduledMillis >= checkDelayMillis;
 }
 
 bool OTAComponent::triggerUpdateFromUrl(const String& url, bool force) {
@@ -120,7 +122,8 @@ ComponentStatus OTAComponent::begin() {
     state = State::Idle;
     stateChangeMillis = HAL::Platform::getMillis();
     lastProgressPublishMillis = stateChangeMillis;
-    nextCheckMillis = HAL::Platform::getMillis() + config.checkIntervalMs;
+    checkScheduledMillis = HAL::Platform::getMillis();
+    checkDelayMillis = config.checkIntervalMs;
     lastResult = "Idle";
     lastError.clear();
     pendingCheck = false;
@@ -534,7 +537,8 @@ void OTAComponent::scheduleNextCheck(uint32_t delayMs) {
         return;
     }
     unsigned long interval = delayMs ? delayMs : config.checkIntervalMs;
-    nextCheckMillis = HAL::Platform::getMillis() + interval;
+    checkScheduledMillis = HAL::Platform::getMillis();
+    checkDelayMillis = interval;
 }
 
 bool OTAComponent::performCheck(bool force) {
