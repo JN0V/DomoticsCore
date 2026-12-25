@@ -1,7 +1,7 @@
 <!-- workline
 sources: [DomoticsCore-HomeAssistant/include/DomoticsCore/HAAlarmControlPanel.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HABinarySensor.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HAButton.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HAEntity.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HAEvents.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HALight.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HASensor.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HASwitch.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HomeAssistant.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HomeAssistantWebUI.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT.h]
 checked: 113a4ce
-judged: 1fb33aa
+judged: 84e19c0
 -->
 # DomoticsCore-HomeAssistant -- Technical Reference
 
@@ -346,11 +346,11 @@ same lock.
 
 #### What the pacing is for
 
-Each discovery document crosses the EventBus as an 830-byte `mqtt/publish`
+Each discovery document crosses the EventBus as a 770-byte `mqtt/publish`
 event. `publishDiscovery()` therefore sends nothing itself: `loop()` sends one
 document per call while the broker is connected, then drains the store four
 states per call. The event queue holds a few events at any time instead of one
-per entity: one 830-byte block per entity at once is more heap than an
+per entity: one 770-byte block per entity at once is more heap than an
 ESP8266 running a System has. The documents then wait in MQTT's own publish queue, at their real
 size, until the socket takes them; that queue's byte budget
 (`HAL::MQTT::kQueueByteBudget`) is what bounds a very large device.
@@ -468,19 +468,19 @@ The five discovery fields above are emitted only when set; an entity that sets n
 All topic methods write into a caller-provided buffer. No heap allocation.
 
 ```cpp
-void getDiscoveryTopic(char* buf, size_t len, const char* nodeId,
+int getDiscoveryTopic(char* buf, size_t len, const char* nodeId,
                        const char* discoveryPrefix = "homeassistant") const;
 // Writes: {prefix}/{component}/{nodeId}/{id}/config
 
-void getStateTopic(char* buf, size_t len, const char* nodeId,
+int getStateTopic(char* buf, size_t len, const char* nodeId,
                    const char* discoveryPrefix = "homeassistant") const;
 // Writes: {prefix}/{component}/{nodeId}/{id}/state
 
-void getCommandTopic(char* buf, size_t len, const char* nodeId,
+int getCommandTopic(char* buf, size_t len, const char* nodeId,
                      const char* discoveryPrefix = "homeassistant") const;
 // Writes: {prefix}/{component}/{nodeId}/{id}/set
 
-void getAttributesTopic(char* buf, size_t len, const char* nodeId,
+int getAttributesTopic(char* buf, size_t len, const char* nodeId,
                         const char* discoveryPrefix = "homeassistant") const;
 // Writes: {prefix}/{component}/{nodeId}/{id}/attributes
 
@@ -518,6 +518,8 @@ Virtual dispatch for command handling (v2.0.0). Each controllable entity overrid
 - Returns `true` if the command was valid and should be emitted as `ha/command`.
 - Returns `false` if the command was invalid (e.g., garbage JSON for lights, wrong payload for buttons). The `ha/command` event is suppressed.
 - Base implementation returns `true` (pass-through).
+
+After a valid command, `HomeAssistantComponent` calls `describeCommand(HACommandEvent&)`, which lets the entity fill the event beyond the raw payload (base: nothing), and asks `echoesCommandAsState()` whether to publish the payload back as state (base: `false`; `HASwitch` answers `!optimistic && autoPublishState`).
 
 ---
 
