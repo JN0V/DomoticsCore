@@ -189,9 +189,9 @@ Events use **slash-separated** topics (not dots). Standard events defined in com
 | Event Topic | Defined In | Published By |
 |-------------|-----------|--------------|
 | `component/ready` | Events.h | Core |
-| `component/error` | Events.h | Core |
+| `component/error` | Events.h | None (not published: defined only) |
 | `system/ready` | Events.h | System |
-| `system/reboot` | Events.h | System |
+| `system/reboot` | Events.h | None (not published: defined only) |
 | `shutdown/start` | Events.h | Core |
 | `wifi/sta/connected` | WifiEvents.h | Wifi |
 | `wifi/ap/enabled` | WifiEvents.h | Wifi |
@@ -277,15 +277,18 @@ Each HAL file uses preprocessor detection:
 |-----|-----------|----------|-----------|
 | `Platform_HAL.h` | Core | `DomoticsCore-Core/include/DomoticsCore/` | ESP32, ESP8266, Stub |
 | `Filesystem_HAL.h` | Core | `DomoticsCore-Core/include/DomoticsCore/` | ESP32, ESP8266, Stub |
+| `CoreLog_HAL.h` | Core | `DomoticsCore-Core/include/DomoticsCore/` | ESP32, ESP8266, Stub |
+| `Testing/HeapTracker_HAL.h` | Core (testing) | `DomoticsCore-Core/include/DomoticsCore/Testing/` | ESP32, ESP8266, Native (`HeapTracker_Native.h`) |
 | `Wifi_HAL.h` | Wifi | `DomoticsCore-Wifi/include/DomoticsCore/` | ESP32, ESP8266, Stub |
 | `WiFiServer_HAL.h` | Wifi | `DomoticsCore-Wifi/include/DomoticsCore/` | ESP32, ESP8266, Stub |
 | `WebUI_HAL.h` | WebUI | `DomoticsCore-WebUI/include/DomoticsCore/` | ESP32, ESP8266, Stub |
+| `WebUI/WebResponse_HAL.h` | WebUI | `DomoticsCore-WebUI/include/DomoticsCore/WebUI/` | ESP32, ESP8266, Stub (inline branches, no platform file) |
 | `MQTT_HAL.h` | MQTT | `DomoticsCore-MQTT/include/DomoticsCore/` | ESP32, ESP8266, Stub |
 | `NTP_HAL.h` | NTP | `DomoticsCore-NTP/include/DomoticsCore/` | ESP32, ESP8266, Stub |
 | `Storage_HAL.h` | Storage | `DomoticsCore-Storage/include/DomoticsCore/` | ESP32, ESP8266, Stub |
 | `Update_HAL.h` | OTA | `DomoticsCore-OTA/include/DomoticsCore/` | ESP32, ESP8266, Stub |
 
-`Platform_HAL.h` serves as the root platform detection header. It defines feature-availability macros (`DOMOTICS_HAS_WIFI`, `DOMOTICS_HAS_PREFERENCES`, etc.) and delegates to `Platform_ESP32.h`, `Platform_ESP8266.h`, or `Platform_Stub.h`. The `DomoticsCore::HAL` namespace provides a backward-compatible API that delegates to `DomoticsCore::Platform`.
+`Platform_HAL.h` serves as the root platform detection header. It defines feature-availability macros (`DOMOTICS_HAS_WIFI`, `DOMOTICS_HAS_PREFERENCES`, etc.) and delegates to `Platform_ESP32.h`, `Platform_ESP8266.h`, or `Platform_Stub.h`. Platform-level functions live in `DomoticsCore::HAL::Platform`; `Platform_HAL.h` also gives delegating functions directly in `DomoticsCore::HAL` (backward-compatible API).
 
 ### Adding a New Platform
 

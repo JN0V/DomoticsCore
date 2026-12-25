@@ -14,7 +14,7 @@ Part of the [DomoticsCore-Core Project Context](project-context.md) (AI agent re
 
 2. **Metadata in constructor.** Set `metadata` in the component constructor, not in `begin()`. The registry reads `metadata.name` at registration time.
 
-3. **Internal init in begin(), cross-component in afterAllComponentsReady().** The `begin()` method must only do internal initialization (GPIO, state, timers). Accessing other components must happen in `afterAllComponentsReady()` where all dependencies are guaranteed available.
+3. **Internal init in begin(), cross-component in afterAllComponentsReady().** The `begin()` method must only do internal initialization (GPIO, state, timers). Accessing other components must happen in `afterAllComponentsReady()`. There a required dependency is present (a missing one stops `Core::begin()`); an optional dependency that is not registered is absent, so `getComponent()` returns `nullptr` for it: check before use.
 
 4. **Declare all dependencies.** Use `getDependencies()` to declare both required and optional dependencies. Never access another component without declaring the dependency.
 

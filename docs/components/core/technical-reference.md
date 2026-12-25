@@ -121,7 +121,7 @@ struct Dependency {
 | **getTypeKey** | `virtual const char* getTypeKey() const` | Optional stable type identifier (e.g., `"system_info"`). Used by WebUI for automatic wrapper attachment. Default: `""`. |
 | **getWebUIProvider** | `virtual IWebUIProvider* getWebUIProvider()` | Optional. Returns WebUI provider pointer. Default: `nullptr`. |
 | **onComponentsReady** | `virtual void onComponentsReady(const ComponentRegistry&)` | Called after all components are initialized. For cross-component discovery. |
-| **afterAllComponentsReady** | `virtual void afterAllComponentsReady()` | Called after `onComponentsReady()`. Use for late initialization that depends on other components. Dependencies declared via `getDependencies()` are guaranteed available here. |
+| **afterAllComponentsReady** | `virtual void afterAllComponentsReady()` | Called after `onComponentsReady()`. Use for late initialization that depends on other components. A required dependency (`{"Name", true}`) is present here: a missing one stops `Core::begin()`. An optional dependency (`{"Name", false}`) that is not registered is skipped, so `getComponent()` returns `nullptr` for it: check before use. |
 | **getCore** | `Core* getCore() const` | Returns the injected Core pointer. Uses lazy injection from registry on first access. |
 | **setActive** | `void setActive(bool state)` | Sets the `active` flag. Called by registry. |
 | **eventBus** | `EventBus& eventBus()` | Returns reference to the injected EventBus. |
@@ -149,7 +149,7 @@ struct Dependency {
 
 1. `begin()` -- Internal initialization only (GPIO, timers, state)
 2. `onComponentsReady(registry)` -- Cross-component discovery
-3. `afterAllComponentsReady()` -- Late initialization; all dependencies are guaranteed available
+3. `afterAllComponentsReady()` -- Late initialization; required dependencies are present, an optional one that is not registered is absent (`nullptr`)
 4. `loop()` -- Normal operation (called repeatedly)
 5. `shutdown()` -- Cleanup and resource release
 
@@ -885,9 +885,9 @@ Defined in `DomoticsCore/Events.h` (`DomoticsCore::Events` namespace):
 | Constant | Topic String | Payload | When |
 |----------|-------------|---------|------|
 | `EVENT_COMPONENT_READY` | `"component/ready"` | `const char*` (component name) | After each component's `begin()` succeeds |
-| `EVENT_COMPONENT_ERROR` | `"component/error"` | -- | Available for components to signal errors |
+| `EVENT_COMPONENT_ERROR` | `"component/error"` | -- | Not published: defined in `Events.h` only; when `begin()` fails the registry logs it and returns the status |
 | `EVENT_SYSTEM_READY` | `"system/ready"` | -- | After all components initialized |
-| `EVENT_SYSTEM_REBOOT` | `"system/reboot"` | -- | Before system reboot |
+| `EVENT_SYSTEM_REBOOT` | `"system/reboot"` | -- | Not published: defined in `Events.h` only, no code publishes it |
 | `EVENT_SHUTDOWN_START` | `"shutdown/start"` | -- | Before shutdown sequence begins |
 | `EVENT_WIFI_AP_ENABLED` | `"wifi/ap/enabled"` | `bool` (AP enabled) | Published by DomoticsCore-Wifi, subscribed by DomoticsCore-WebUI |
 
