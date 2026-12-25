@@ -87,7 +87,7 @@ class ComponentB : public IComponent {
 - Use `required=false` for built-in components (they might not be configured)
 - Use `required=true` for critical custom dependencies
 - Framework logs INFO when optional dep missing, ERROR for required
-- Access components in `afterAllComponentsReady()` for guaranteed availability
+- Access components in `afterAllComponentsReady()`: a required dependency is present there; an optional one that is not registered is skipped by the registry, so `getComponent()` returns `nullptr` for it: check before use
 
 ### Component Initialization Timeline
 

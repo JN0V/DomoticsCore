@@ -68,7 +68,7 @@ Total header files: 10 (all under `include/DomoticsCore/`).
 
   The `ha/command` event (v2.0.0) is the primary mechanism for consumers to react to commands from Home Assistant. It carries an `HACommandEvent` struct with `entityId`, `component`, `command`, and `code` fields.
 
-- **MQTT communication:** All MQTT operations go through EventBus (`mqtt/publish`, `mqtt/subscribe`) -- never through direct MQTT client references.
+- **MQTT communication:** Publishing and subscribing go through EventBus (`mqtt/publish`, `mqtt/subscribe`). To keep the availability topic and the MQTT Last Will in line, the component also fetches the `MQTTComponent` from the registry (`getComponent("MQTT")`) and calls it directly: `getConfig()`, `setConfig()`, `setLwtTopicOwned()`, `isConnected()`, `disconnect()`, `connect()` and `setSwitchOffMessage()`; it also reads its queue (`getQueuedMessageCount()`, `getQueuedBytes()`) to send discovery only while the queue has room.
 
 ### HAEntity (base)
 
