@@ -116,8 +116,17 @@ struct WebUIConfig {
             setPrimaryColor(value.c_str());
             return true;
         }
+        // The setters cut a value too long for its field (a value loaded from
+        // storage); the settings card refuses it instead, as a cut username or
+        // password would not open the page. Lengths are in bytes.
+        static_assert(sizeof(username) == 32 && sizeof(password) == 48,
+                      "update the length messages of applySetting");
         if (field == "username") {
             if (value.length() == 0) { error = "Username cannot be empty"; return false; }
+            if (value.length() >= sizeof(username)) {
+                error = "Username is too long: 31 bytes at most (an accented letter counts for two)";
+                return false;
+            }
             setUsername(value.c_str());
             return true;
         }
@@ -131,6 +140,10 @@ struct WebUIConfig {
         if (field == "password") {
             if (value.length() == 0) {
                 error = enableAuth ? "Authentication is enabled; the password cannot be empty" : "Password unchanged";
+                return false;
+            }
+            if (value.length() >= sizeof(password)) {
+                error = "Password is too long: 47 bytes at most (an accented letter counts for two)";
                 return false;
             }
             setPassword(value.c_str());
