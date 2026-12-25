@@ -190,7 +190,8 @@ The System component handles the basics. You can still add more:
 ```cpp
 #include <DomoticsCore/MQTT.h>
 
-// After system.begin():
+// Before or after system.begin(): a component added after begin()
+// starts on the next loop.
 MQTTConfig mqttConfig;
 mqttConfig.broker = "192.168.1.100";
 auto mqtt = std::make_unique<MQTTComponent>(mqttConfig);
@@ -214,7 +215,7 @@ system.getCore().addComponent(std::move(webui));
 #include <DomoticsCore/NTP.h>
 
 NTPConfig ntpConfig;
-ntpConfig.server = "pool.ntp.org";
+ntpConfig.servers = {"pool.ntp.org"};
 auto ntp = std::make_unique<NTPComponent>(ntpConfig);
 system.getCore().addComponent(std::move(ntp));
 ```

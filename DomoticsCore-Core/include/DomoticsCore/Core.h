@@ -76,8 +76,11 @@ public:
     /**
      * @brief Register a component with the internal registry.
      * @tparam T Concrete type deriving from `Components::IComponent`.
+     * Added after begin(), the component begins on the next loop(), then
+     * loops and shuts down like the others.
      * @param component Ownership of the component to register.
-     * @return true if registration succeeds, false if a duplicate name exists.
+     * @return true if registration succeeds, false if a duplicate name exists
+     *         or, after begin(), a required dependency is not registered.
      */
     template<typename T>
     bool addComponent(std::unique_ptr<T> component) {
