@@ -130,8 +130,8 @@ cd DomoticsCore-Core && pio test -e native
 # Run a specific test
 cd DomoticsCore-MQTT && pio test -e native -f test_mqtt_component
 
-# Run all tests via CI script
-./tools/local_ci.sh
+# Run every component's native suites in one JUnit report
+tools/workline-tests.sh /tmp/report.xml
 ```
 
 ### Framework unit tests (require ESP32 hardware)
@@ -156,9 +156,6 @@ pio run -t upload -t monitor
 
 ## CI Integration
 
-The `tools/local_ci.sh` script runs all isolated tests automatically on native platform. It can be integrated into GitHub Actions:
+The CI's native job runs `pio test -e native` in every tracked project holding an `[env:native]` section; `tools/workline-tests.sh` does the same locally. `tools/local_ci.sh` runs the other local checks (versions, file sizes, compiler warnings, ESP8266 stack frames, examples), not the native suites.
 
-```yaml
-- name: Run Isolated Tests
-  run: ./tools/local_ci.sh
-```
+The native manifests carry no `-I../DomoticsCore-X/include` flags: each component's headers reach a test through the `symlink://` entries of its `lib_deps`, which PlatformIO's Library Dependency Finder reads in place.

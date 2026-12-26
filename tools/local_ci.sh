@@ -22,33 +22,9 @@ else
 fi
 echo ""
 
-echo "2. Running isolated unit tests on native platform..."
-ISOLATED_TESTS_PASSED=0
-ISOLATED_TESTS_TOTAL=0
-for testdir in tests/unit/test_*_isolated; do
-    if [ -d "$testdir" ]; then
-        ISOLATED_TESTS_TOTAL=$((ISOLATED_TESTS_TOTAL + 1))
-        testname=$(basename "$testdir")
-        if (cd "$testdir" && pio test -e native 2>/dev/null | grep -q "PASSED"); then
-            ISOLATED_TESTS_PASSED=$((ISOLATED_TESTS_PASSED + 1))
-            echo -e "  ${GREEN}✓${NC} $testname"
-        else
-            echo -e "  ${RED}✗${NC} $testname"
-        fi
-    fi
-done
-if [ "$ISOLATED_TESTS_TOTAL" -gt 0 ]; then
-    if [ "$ISOLATED_TESTS_PASSED" -eq "$ISOLATED_TESTS_TOTAL" ]; then
-        echo -e "${GREEN}✓ All isolated tests passed ($ISOLATED_TESTS_PASSED/$ISOLATED_TESTS_TOTAL)${NC}"
-    else
-        echo -e "${RED}✗ Some isolated tests failed ($ISOLATED_TESTS_PASSED/$ISOLATED_TESTS_TOTAL)${NC}"
-        ERRORS=$((ERRORS + 1))
-    fi
-else
-    echo -e "${YELLOW}⚠ No isolated tests found${NC}"
-fi
-echo ""
-
+# No step 2: it globbed tests/unit/test_*_isolated, which matched nothing. The
+# components' native suites run in CI's native job and tools/workline-tests.sh.
+# The later steps keep their numbers, which their readers and tests know.
 echo "3. Checking file sizes (max 800 lines)..."
 # Count code lines only (constitution VII): blank lines and lines holding
 # nothing but a // comment are not counted.
