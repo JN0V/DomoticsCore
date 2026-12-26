@@ -41,7 +41,7 @@ IWebUIProvider (abstract)
 |------------|---------|---------|
 | `DomoticsCore-Core` | (framework) | `IComponent`, `ComponentRegistry`, `Logger`, `MemoryManager`, `Platform_HAL`, `Filesystem_HAL` |
 | `bblanchon/ArduinoJson` | >= 7.0.0 | JSON serialization for API responses and config |
-| `ESP32Async/ESPAsyncWebServer` | >= 3.8.0 | Async HTTP server and SSE (`AsyncEventSource`) |
+| `ESP32Async/ESPAsyncWebServer` | >= 3.11.2 | Async HTTP server and SSE (`AsyncEventSource`) |
 | `ESP32Async/AsyncTCP` | >= 3.4.8 | TCP transport for ESP32 |
 | `ESP32Async/ESPAsyncTCP` | >= 2.0.0 | TCP transport for ESP8266 |
 

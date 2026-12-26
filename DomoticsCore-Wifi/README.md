@@ -14,7 +14,7 @@ WiFi connectivity component for DomoticsCore with optional WebUI provider.
 
 - Requires Arduino-ESP32 core (`<WiFi.h>`)
 - Optional WebUI integration depends on `DomoticsCore-WebUI` and its async server stack:
-  - `ESP32Async/ESPAsyncWebServer @ ^3.8.1`
+  - `ESP32Async/ESPAsyncWebServer @ ^3.11.2`
   - `ESP32Async/AsyncTCP @ ^3.4.8`
 
 ## Main behaviors

@@ -8,7 +8,7 @@
  * Constitution IX: Platform detection only in HAL files.
  */
 
-#include <ESPAsyncWebServer.h>
+#include "DomoticsCore/WebUI/AsyncWebServerMinimum.h"  // <ESPAsyncWebServer.h>, 3.11.2 or later
 #include "DomoticsCore/Platform_HAL.h"
 
 // Flash-string helpers (memcpy_P, pgm_read_*): the Arduino cores provide them

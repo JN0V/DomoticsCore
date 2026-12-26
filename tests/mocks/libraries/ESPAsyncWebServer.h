@@ -28,6 +28,20 @@
 #include <string>
 #include <vector>
 
+// The board library's version, as its AsyncWebServerVersion.h gives it. The
+// mock claims the oldest version DomoticsCore accepts
+// (DomoticsCore/WebUI/AsyncWebServerMinimum.h); a test may define older ones
+// before including it.
+#ifndef ASYNCWEBSERVER_VERSION_MAJOR
+#define ASYNCWEBSERVER_VERSION_MAJOR 3
+#endif
+#ifndef ASYNCWEBSERVER_VERSION_MINOR
+#define ASYNCWEBSERVER_VERSION_MINOR 11
+#endif
+#ifndef ASYNCWEBSERVER_VERSION_PATCH
+#define ASYNCWEBSERVER_VERSION_PATCH 2
+#endif
+
 // Mirrors the board library's request-method bitmask.
 enum WebRequestMethod : uint8_t {
     HTTP_GET     = 0b00000001,

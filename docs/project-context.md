@@ -107,7 +107,7 @@ Each component optionally provides a `*WebUI` class implementing `IWebUIProvider
 | Library | Version | Used By |
 |---------|---------|---------|
 | ArduinoJson | ^7.0.0 | MQTT, HomeAssistant, WebUI |
-| ESPAsyncWebServer | ^3.8.0 | WebUI |
+| ESPAsyncWebServer | ^3.11.2 | WebUI |
 | AsyncTCP | ^3.4.8 | WebUI |
 | PubSubClient | ^2.8 | MQTT |
 

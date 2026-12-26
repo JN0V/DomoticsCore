@@ -30,6 +30,31 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 > 2.1.0 does. If you need the guarantee that a minor release never breaks you,
 > pin an exact version.
 
+## [Unreleased]
+
+> **ESPAsyncWebServer 3.11.2 is now the minimum.** Two advisories were published
+> on ESPAsyncWebServer in June 2026, both rated high:
+>
+> - **CVE-2026-54571**, fixed in 3.11.1.
+> - **CVE-2026-62966** (CVSS 7.5, no login needed), fixed in 3.11.2: a crafted
+>   request to an upload or OTA route reboots the device.
+>
+> `library.json` asked for `^3.8.0` (`>=3.8.0` in `DomoticsCore-WebUI`), so a
+> project that already held 3.8.0 kept it. Every manifest, example
+> `platformio.ini` and `platformio.ini.template` now asks for
+> `ESP32Async/ESPAsyncWebServer@^3.11.2` (`>=3.11.2` in `library.properties`
+> and `DomoticsCore-WebUI/library.json`).
+>
+> PlatformIO lets a project's own `lib_deps` pin win: it installs the version
+> DomoticsCore asks beside the pinned one, then builds the pinned one and reports
+> no conflict. So a build that includes `DomoticsCore/WebUI.h` against a version
+> older than 3.11.2 now stops with
+> `#error "DomoticsCore needs ESPAsyncWebServer 3.11.2 or later ..."`
+> (`DomoticsCore/WebUI/AsyncWebServerMinimum.h`). Raise the project's pin to
+> `ESP32Async/ESPAsyncWebServer@^3.11.2`, or remove it. If a project already
+> holds an older copy in `.pio/libdeps`, run `pio pkg update` once or delete
+> its `.pio`.
+
 ## [2.14.1](https://github.com/JN0V/DomoticsCore/compare/v2.14.0...v2.14.1) (2026-12-23)
 
 

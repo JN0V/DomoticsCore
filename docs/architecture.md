@@ -255,7 +255,7 @@ DomoticsCore/
   "platforms": ["espressif32", "espressif8266"],
   "dependencies": [
     { "owner": "bblanchon", "name": "ArduinoJson", "version": "^7.0.0" },
-    { "owner": "ESP32Async", "name": "ESPAsyncWebServer", "version": "^3.8.0" },
+    { "owner": "ESP32Async", "name": "ESPAsyncWebServer", "version": "^3.11.2" },
     { "owner": "ESP32Async", "name": "AsyncTCP", "version": "^3.4.8" },
     { "owner": "knolleary", "name": "PubSubClient", "version": "^2.8" }
   ]

@@ -14,7 +14,7 @@ Web interface component for DomoticsCore. Serves a modern dashboard (HTML/CSS/JS
 
 - Include headers from `DomoticsCore-WebUI` with prefix `DomoticsCore/` (e.g. `#include <DomoticsCore/WebUI.h>`)
 - PlatformIO dependencies (brought by your meta project or installed globally):
-  - `ESP32Async/ESPAsyncWebServer @ ^3.8.1`
+  - `ESP32Async/ESPAsyncWebServer @ ^3.11.2`
   - `ESP32Async/AsyncTCP @ ^3.4.8`
 
 ## Usage (direct provider via inheritance)
