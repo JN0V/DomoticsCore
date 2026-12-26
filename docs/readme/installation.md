@@ -38,6 +38,7 @@ image does not fit. Set a table with two large slots:
 ```ini
 [env:esp32dev]
 ; Two OTA slots of 1,966,080 bytes and a 128 KB filesystem on 4 MB of flash.
+; A device already flashed with the default table: read below first.
 board_build.partitions = min_spiffs.csv
 ```
 
@@ -77,7 +78,7 @@ build_unflags = -fexceptions
 ```
 
 On the System `Standard` example for `esp32dev` (espressif32 7.1.3) the image
-falls from 1,164,416 to 1,059,472 bytes: 104,944 bytes saved. DomoticsCore
+falls from 1,163,008 to 1,058,048 bytes: 104,960 bytes saved. DomoticsCore
 holds no `try` or `catch` and builds either way, but any `try`/`catch` in your
 sketch or in a library you use then stops compiling (`exception handling
 disabled, use '-fexceptions' to enable`). The library never sets this flag:

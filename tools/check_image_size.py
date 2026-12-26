@@ -15,9 +15,8 @@ The slot is the smallest app partition of the table: an OTA update writes the
 image to whichever slot is not running, so it must fit each of them.
 
 PlatformIO's own "used N bytes from M bytes" counts the sections it links, not
-the file written to the slot, which is larger: on espressif32 8.0.0 the
-Standard example reports 1297107 of 1310720 bytes and its firmware.bin is
-1332496 bytes, 21776 over. This check reads the file.
+the file written to the slot, which is larger: a build can report an image
+that fits while its firmware.bin does not. This check reads the file.
 
 Prints one line per build, the image's size, the slot's size, both in bytes,
 and the share of the slot used. Exits 1 when an image is larger than its slot,
