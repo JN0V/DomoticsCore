@@ -708,6 +708,9 @@ bool OTAComponent::fingerprintFromUrl(const String& url, String& outFingerprint)
         if (len == 0) return true;
         fingerprint.update(data, len);
         received += len;
+        // #516: this download runs in loop(); bytes arriving feed the loop
+        // watchdog (yield() does not), an empty read does not.
+        HAL::Platform::feedLoopWatchdog();
         HAL::Platform::yield();
         return true;
     });
@@ -834,7 +837,11 @@ bool OTAComponent::installFromUrl(const String& url, const String& expectedSha25
         if (totalBytes > 0) {
             progress = (downloadedBytes * 100.0f) / static_cast<float>(totalBytes);
         }
-        // Yield to prevent watchdog timeout during long download operations
+        // #516: this download runs in loop(), which the loop watchdog guards;
+        // yield() does not feed it, so each piece that brought bytes does. An
+        // empty read (len 0, returned above) does not: a stalled server still
+        // lets the watchdog restart the device.
+        HAL::Platform::feedLoopWatchdog();
         HAL::Platform::yield();
         return true;
     });
