@@ -194,7 +194,7 @@ When working on DomoticsCore-MQTT, the following Constitution principles are esp
 
 2. **Principle IX (HAL Isolation)**: Platform `#ifdef` directives are FORBIDDEN outside the HAL files. If you need platform-specific behavior, add it to `MQTT_ESP32.h`, `MQTT_ESP8266.h`, or `MQTT_Stub.h`.
 
-3. **Principle X (Non-Blocking Timer)**: `delay()` is forbidden. Reconnection uses `NonBlockingDelay`. The `loop()` method must complete in under 10 ms. `connectInternal()` calls `HAL::Platform::yield()` before and after the blocking PubSubClient connect call to prevent watchdog resets.
+3. **Principle X (Non-Blocking Timer)**: `delay()` is forbidden. Reconnection uses `NonBlockingDelay`. The `loop()` method must complete in under 10 ms. `connectInternal()` calls `HAL::Platform::yield()` before and after the blocking PubSubClient connect call; that does not feed the ESP32 loop watchdog. What keeps an attempt within it is the limits the ESP32 HAL gives `WiFiClientSecure` and PubSubClient over TLS (TCP 5 s, handshake 10 s, CONNACK 5 s: about 20 s against the default 30 s watchdog).
 
 4. **Principle XIV (Memory Leak Prevention)**: Monitor heap impact of the message queue. `shrink_to_fit()` is called in three places: `unsubscribe()` (after erasing one subscription), `unsubscribeAll()` (after clearing the subscription vector), and `processMessageQueue()` (after draining queued messages). Event payload buffers are stack-allocated (fixed-size), avoiding heap churn.
 
