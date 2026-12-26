@@ -1,6 +1,6 @@
 {
   "name": "DomoticsCore-NTP",
-  "version": "1.4.4",
+  "version": "1.4.5",
   "description": "DomoticsCore NTP component (header-only) with timezone management, DST support, and WebUI integration",
   "keywords": [
     "ntp",

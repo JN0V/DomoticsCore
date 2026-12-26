@@ -30,6 +30,69 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 > 2.1.0 does. If you need the guarantee that a minor release never breaks you,
 > pin an exact version.
 
+## [2.15.0](https://github.com/JN0V/DomoticsCore/compare/v2.14.1...v2.15.0) (2026-12-26)
+
+
+### Features
+
+* announce published attributes in the discovery ([#426](https://github.com/JN0V/DomoticsCore/issues/426)) ([a8f56c0](https://github.com/JN0V/DomoticsCore/commit/a8f56c02040b899bcddf1346d83ad450285d0abf))
+* open a rescue access point when wifi stays lost ([#429](https://github.com/JN0V/DomoticsCore/issues/429)) ([7e44747](https://github.com/JN0V/DomoticsCore/commit/7e44747cfc4184a4b0788a72aa2ef9e1b0e5d48e))
+* start components added after begin on next loop ([#478](https://github.com/JN0V/DomoticsCore/issues/478)) ([84e19c0](https://github.com/JN0V/DomoticsCore/commit/84e19c0c7effbb169938c84cce3ffe7432559f71))
+* the Arduino IDE cannot build the library, the root has no ([#304](https://github.com/JN0V/DomoticsCore/issues/304)) ([b28c7f6](https://github.com/JN0V/DomoticsCore/commit/b28c7f6d5b558d10cdaa8047d46a31ed0dfc4ca9))
+
+
+### Bug Fixes
+
+* add a board test of the EventBus model vs heap ([#365](https://github.com/JN0V/DomoticsCore/issues/365)) ([6c10585](https://github.com/JN0V/DomoticsCore/commit/6c105859f1bb6f379f98910a58d7cc50247ef2a5))
+* apply a wifi name or password saved from the page ([#453](https://github.com/JN0V/DomoticsCore/issues/453)) ([3555051](https://github.com/JN0V/DomoticsCore/commit/3555051d77df4cbb2f9c47058417af85c0f556c1))
+* arm the loop watchdog on arduino cores 3 and 4 ([#514](https://github.com/JN0V/DomoticsCore/issues/514)) ([6849375](https://github.com/JN0V/DomoticsCore/commit/6849375f721349c09b25a945862a042d673b3a25))
+* bound mqtt tls connect within the loop watchdog ([#518](https://github.com/JN0V/DomoticsCore/issues/518)) ([f256d2c](https://github.com/JN0V/DomoticsCore/commit/f256d2cf2649bbb232dd4923d6ced2ab9a41cae7))
+* build on espressif32 7.1.3, 8.0.0 and 9.0.0 ([#521](https://github.com/JN0V/DomoticsCore/issues/521)) ([8144453](https://github.com/JN0V/DomoticsCore/commit/81444538a0f50a8b7786d11755c72dd1bee0a356))
+* CHANGELOG references nonexistent docs/migration/ ([#309](https://github.com/JN0V/DomoticsCore/issues/309)) ([91e7d88](https://github.com/JN0V/DomoticsCore/commit/91e7d88f96b2f7aa098a8e77fe6f06a076886bdf))
+* clear a refusal message at the person's own edit ([#469](https://github.com/JN0V/DomoticsCore/issues/469)) ([c65cb16](https://github.com/JN0V/DomoticsCore/commit/c65cb16d366eeeb324fa60fb709b8127f44b3499))
+* clear renamed entities ([#413](https://github.com/JN0V/DomoticsCore/issues/413)) ([237047f](https://github.com/JN0V/DomoticsCore/commit/237047fa5d62c8449bf9aa2bca330c03c68c8bdc))
+* **core:** changes public API: `IComponent`'s protected members `__dc_eventBus`, `__dc_core`, `__dc_registry` and their setters lose their two leading underscores (`dc_eventBus`, `dc_core`, `dc_registry`, `dc_setEventBus`, `dc_setCore`, `dc_setRegistry`); in a subclass that uses them, replace `__dc_` with `dc_` ([ab69216](https://github.com/JN0V/DomoticsCore/commit/ab692169bb46cc25bdf3bd531b6405a7e1fe5399))
+* correct seven claims in three docs pages ([#371](https://github.com/JN0V/DomoticsCore/issues/371)) ([6eb20c7](https://github.com/JN0V/DomoticsCore/commit/6eb20c744b0aa88277560f58aa8177a8c7bc5483))
+* correct the remaining docs claims fixed ([#491](https://github.com/JN0V/DomoticsCore/issues/491)) ([b187741](https://github.com/JN0V/DomoticsCore/commit/b187741baedab72162aafc5399754484e778f9ff))
+* **domoticscore-led:** keep a led at brightness 0 dark ([#419](https://github.com/JN0V/DomoticsCore/issues/419)) ([50168df](https://github.com/JN0V/DomoticsCore/commit/50168dfb47a0e41787199b161d6c7922a87a65f1))
+* **domoticscore-led:** keep the led page and led in sync ([#402](https://github.com/JN0V/DomoticsCore/issues/402)) ([03bd914](https://github.com/JN0V/DomoticsCore/commit/03bd91454ed917d6808f0425c404fa556c7764d0))
+* **domoticscore-mqtt:** keep mqtt off once switched off ([#400](https://github.com/JN0V/DomoticsCore/issues/400)) ([553c59e](https://github.com/JN0V/DomoticsCore/commit/553c59e1bfc028a66220dfd36a941f4a4266d8e4))
+* **domoticscore-mqtt:** switch mqtt off after a drop too ([#425](https://github.com/JN0V/DomoticsCore/issues/425)) ([b9af251](https://github.com/JN0V/DomoticsCore/commit/b9af25103f2b04d0c96cad95d0df5cca19637973))
+* **domoticscore-ntp:** fix the jerusalem preset rule ([#401](https://github.com/JN0V/DomoticsCore/issues/401)) ([2777a55](https://github.com/JN0V/DomoticsCore/commit/2777a55f82392723c4891e14cc1dc1bfe757229a))
+* **domoticscore-ota:** a failed check keeps the restart ([#488](https://github.com/JN0V/DomoticsCore/issues/488)) ([f3a6998](https://github.com/JN0V/DomoticsCore/commit/f3a6998fa3f29ec3a5f52592565703a686e53e0d))
+* **domoticscore-ota:** keep the restart ask past checks ([#428](https://github.com/JN0V/DomoticsCore/issues/428)) ([3939048](https://github.com/JN0V/DomoticsCore/commit/3939048e987f1c8b430c79784677113642b6bfae))
+* **domoticscore-ota:** reschedule the no-address check ([#403](https://github.com/JN0V/DomoticsCore/issues/403)) ([1b0cf41](https://github.com/JN0V/DomoticsCore/commit/1b0cf41ef86a0b21cc8652049209a6e945d7d464))
+* **domoticscore-ota:** restart waits past a second ask ([#431](https://github.com/JN0V/DomoticsCore/issues/431)) ([12dd279](https://github.com/JN0V/DomoticsCore/commit/12dd279be5eadeba4bf0a9df49fc943f1c09aedd))
+* **domoticscore-ota:** the code of [#390](https://github.com/JN0V/DomoticsCore/issues/390) ([#415](https://github.com/JN0V/DomoticsCore/issues/415)) ([8a71795](https://github.com/JN0V/DomoticsCore/commit/8a7179554ada26c2b15e49592c61b1c2d38aa8b3))
+* **domoticscore-storage:** keep stored texts out of logs ([#452](https://github.com/JN0V/DomoticsCore/issues/452)) ([81d6b44](https://github.com/JN0V/DomoticsCore/commit/81d6b44ec3e79fdaafc782c67a113ef80a0007eb))
+* **domoticscore-webui:** keep refusals through edit ([#476](https://github.com/JN0V/DomoticsCore/issues/476)) ([8926ac8](https://github.com/JN0V/DomoticsCore/commit/8926ac8483be90c5c14a03140b1eef3cb31465de))
+* **domoticscore-webui:** skip webui embed before lookup ([#380](https://github.com/JN0V/DomoticsCore/issues/380)) ([4f7fba1](https://github.com/JN0V/DomoticsCore/commit/4f7fba1d57d629527b5b9441165ab161311c1226))
+* **domoticscore-wifi:** keep the password on ap off ([#418](https://github.com/JN0V/DomoticsCore/issues/418)) ([cd73bd2](https://github.com/JN0V/DomoticsCore/commit/cd73bd2bc16d1e07758a55574886b7db60bf4e84))
+* **domoticscore-wifi:** keep the saved wifi password ([#404](https://github.com/JN0V/DomoticsCore/issues/404)) ([da8c26e](https://github.com/JN0V/DomoticsCore/commit/da8c26e6caab5cf5df9eaeb3b796789ed2214efe))
+* **domoticscore-wifi:** set no-sleep before each connect ([#383](https://github.com/JN0V/DomoticsCore/issues/383)) ([edd855b](https://github.com/JN0V/DomoticsCore/commit/edd855bdea60dae3ebf82d2d84aba7702312c8f3))
+* **domoticscore:** answer a wifi save before leaving ([#481](https://github.com/JN0V/DomoticsCore/issues/481)) ([9f0eb77](https://github.com/JN0V/DomoticsCore/commit/9f0eb778d6bb27711a8487e441be95a73a01832d))
+* **domoticscore:** switch wifi status on named constants ([#366](https://github.com/JN0V/DomoticsCore/issues/366)) ([cce3adc](https://github.com/JN0V/DomoticsCore/commit/cce3adc936aa5de03c879ec8ec94c93ea80e446a))
+* drop the arduino workflow the reference names ([#384](https://github.com/JN0V/DomoticsCore/issues/384)) ([ad30f2d](https://github.com/JN0V/DomoticsCore/commit/ad30f2d91815e4d76bfb8ea156f54fb260bae826))
+* drop the mqtt queue and queue nothing while off ([#463](https://github.com/JN0V/DomoticsCore/issues/463)) ([1f29ecb](https://github.com/JN0V/DomoticsCore/commit/1f29ecba87b4715abc0bed4984da9f4eee334aaf))
+* install the update address firmware once per change ([#470](https://github.com/JN0V/DomoticsCore/issues/470)) ([cf0ccef](https://github.com/JN0V/DomoticsCore/commit/cf0ccef7220b3b8b8b31b5d5f5eb57f30f29ab56))
+* keep a joined page network over the firmware one ([#460](https://github.com/JN0V/DomoticsCore/issues/460)) ([2b59385](https://github.com/JN0V/DomoticsCore/commit/2b593857bff24e16cb8a32d12c671386a0b2583d))
+* keep a led as it is when the led page shows it ([#441](https://github.com/JN0V/DomoticsCore/issues/441)) ([48a7d85](https://github.com/JN0V/DomoticsCore/commit/48a7d857e796b900538710dbcfaca4b4a3cec08d))
+* keep mqtt off across a wifi cut and a reboot ([#457](https://github.com/JN0V/DomoticsCore/issues/457)) ([886a706](https://github.com/JN0V/DomoticsCore/commit/886a7065ea96f9c9c53ddbf3d7902397a8ade703))
+* keep the esp8266 ota record on an erased file area ([#475](https://github.com/JN0V/DomoticsCore/issues/475)) ([d7daf58](https://github.com/JN0V/DomoticsCore/commit/d7daf58e6f5a526acf4b920a31d78d111895d43c))
+* keep the OTA check interval across the millis wrap ([#499](https://github.com/JN0V/DomoticsCore/issues/499)) ([c6818c1](https://github.com/JN0V/DomoticsCore/commit/c6818c15305117c0a32eccc4708c47c0c4de71d2))
+* let the oldest offline mqtt messages give way ([#467](https://github.com/JN0V/DomoticsCore/issues/467)) ([195f5a7](https://github.com/JN0V/DomoticsCore/commit/195f5a7faf26abb76db5379b61b9e590a003470a))
+* MQTT WebUI: editing the Last Will topic leaves ([#312](https://github.com/JN0V/DomoticsCore/issues/312)) ([1fb33aa](https://github.com/JN0V/DomoticsCore/commit/1fb33aad6fa5daf4a5357e60937db5ef287ae4ed))
+* name a broken library.json in the version check ([#466](https://github.com/JN0V/DomoticsCore/issues/466)) ([e50beb1](https://github.com/JN0V/DomoticsCore/commit/e50beb17fa9f1f2027a16d10d11de5f3c479998d))
+* pace sends to the queue ([#451](https://github.com/JN0V/DomoticsCore/issues/451)) ([df6be43](https://github.com/JN0V/DomoticsCore/commit/df6be4355e019a6419af91def697954f6107b36d))
+* refuse a webui password or username too long ([#498](https://github.com/JN0V/DomoticsCore/issues/498)) ([b8a2cf0](https://github.com/JN0V/DomoticsCore/commit/b8a2cf0d2747eaf5ea66fbc0e50ed8b6aaadbd3b))
+* require ESPAsyncWebServer 3.11.2 or later ([#513](https://github.com/JN0V/DomoticsCore/issues/513)) ([a972833](https://github.com/JN0V/DomoticsCore/commit/a972833444ddf7e4ed998686b5dc0bc412d9af6e))
+* send offline before mqtt is switched off ([#461](https://github.com/JN0V/DomoticsCore/issues/461)) ([9536b33](https://github.com/JN0V/DomoticsCore/commit/9536b3320bc7c3533e6b526d067538cb5595910b))
+* send the wifi card's save in one request ([#473](https://github.com/JN0V/DomoticsCore/issues/473)) ([9188b58](https://github.com/JN0V/DomoticsCore/commit/9188b58c9fac724e7612ad6976a688fe240a2d69))
+* skip a check while an install waits its restart ([#442](https://github.com/JN0V/DomoticsCore/issues/442)) ([cef8d1f](https://github.com/JN0V/DomoticsCore/commit/cef8d1f820406749108af6762bbc7250f4d2188f))
+* skip generated HA topic as named on settings load ([#379](https://github.com/JN0V/DomoticsCore/issues/379)) ([26181f7](https://github.com/JN0V/DomoticsCore/commit/26181f7601c046be40a28d798ac586cf77a0bd6c))
+* teach the mqtt events in place of removed callbacks ([#414](https://github.com/JN0V/DomoticsCore/issues/414)) ([0925c89](https://github.com/JN0V/DomoticsCore/commit/0925c89ca355b03d2f6e07713caab74bbfe7a6f1))
+* try a saved network however long the device has run ([#487](https://github.com/JN0V/DomoticsCore/issues/487)) ([0b0851a](https://github.com/JN0V/DomoticsCore/commit/0b0851a124bea2d437c8f617b96c028da02bb019))
+
 ## [Unreleased]
 
 > **ESPAsyncWebServer 3.11.2 is now the minimum.** Two advisories were published
