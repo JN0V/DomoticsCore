@@ -186,7 +186,9 @@ void test_ota_slow_install_feeds_the_loop_watchdog_while_bytes_arrive() {
 // - no restart before its end: every piece of the comparison fed the
 //   loop watchdog (feedsPerPiece each >= 1; 0 on the base), with
 //   yield() itself checked to feed nothing (precondition).
-// - completes: the page says "Firmware already up to date".
+// - completes: the check ends back in state Idle with the result the
+//   component already gives a comparison that finds the same firmware,
+//   "No update needed" (the text the install record's tests pin).
 // Cheapest cheats: feeding in the install's download alone (this
 // download's pieces then count 0 feeds); making the stub's yield()
 // feed (the yield precondition fails).
@@ -210,7 +212,9 @@ void test_ota_slow_comparison_feeds_the_loop_watchdog_while_bytes_arrive() {
     TEST_ASSERT_EQUAL_UINT_MESSAGE(2, downloadCalls, "the check did not download to compare");
     TEST_ASSERT_EQUAL_UINT_MESSAGE(1, HAL::OTAUpdate::s_stubBeginCalls, "precondition: the check wrote, it did not only compare");
     assertEveryPieceFedTheWatchdog();
-    TEST_ASSERT_EQUAL_STRING("Firmware already up to date", restarted.getLastResult().c_str());
+    TEST_ASSERT_EQUAL(OTAComponent::State::Idle, restarted.getState());
+    TEST_ASSERT_EQUAL_STRING("No update needed", restarted.getLastResult().c_str());
+    TEST_ASSERT_EQUAL_UINT(0, HAL::Platform::restartCountForTest);
 }
 
 // Scenario: Download stuck (kept as today).
