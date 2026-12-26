@@ -383,6 +383,60 @@ void test_ota_upload_without_hash_still_commits() {
     TEST_ASSERT_EQUAL_UINT32(0, HAL::OTAUpdate::s_stubAbortCalls);
 }
 
+// #506: an ESP32 short of memory cannot start its hash (PSA crypto on Arduino
+// core 4); finish() then has no digest to give. The stub refuses the same way
+// under setSha256RefusedForTest(). An image whose hash could not run is never
+// committed, and the refusal says why rather than reading as a mismatch.
+
+void test_ota_upload_hash_that_cannot_start_is_refused() {
+    HAL::Platform::setSha256RefusedForTest(true);
+    OTAComponent ota;
+    // The expected hash is the one the stub digest would match: only the hash
+    // that did not run can refuse this image.
+    const bool installed = runUpload(ota, SHA_OF_ANY_STUB_INPUT);
+    HAL::Platform::setSha256RefusedForTest(false);
+
+    TEST_ASSERT_FALSE(installed);
+    TEST_ASSERT_EQUAL_UINT32(0, HAL::OTAUpdate::s_stubEndCalls);
+    TEST_ASSERT_EQUAL_UINT32(1, HAL::OTAUpdate::s_stubAbortCalls);
+    TEST_ASSERT_EQUAL(OTAComponent::State::Error, ota.getState());
+    TEST_ASSERT_EQUAL_STRING("SHA256 could not be computed", ota.getLastError().c_str());
+}
+
+void test_ota_upload_without_hash_is_refused_when_the_hash_cannot_start() {
+    HAL::Platform::setSha256RefusedForTest(true);
+    OTAComponent ota;
+    const bool installed = runUpload(ota, "");
+    HAL::Platform::setSha256RefusedForTest(false);
+
+    TEST_ASSERT_FALSE(installed);
+    TEST_ASSERT_EQUAL_UINT32(0, HAL::OTAUpdate::s_stubEndCalls);
+    TEST_ASSERT_EQUAL_STRING("SHA256 could not be computed", ota.getLastError().c_str());
+}
+
+void test_ota_download_hash_that_cannot_start_is_refused_by_name() {
+    HAL::Platform::setSha256RefusedForTest(true);
+    OTAComponent ota;
+    runDownloadWithExpectedSha(ota, SHA_OF_ANY_STUB_INPUT);
+    HAL::Platform::setSha256RefusedForTest(false);
+
+    TEST_ASSERT_EQUAL_UINT32(0, HAL::OTAUpdate::s_stubEndCalls);
+    TEST_ASSERT_EQUAL_UINT32(1, HAL::OTAUpdate::s_stubAbortCalls);
+    TEST_ASSERT_EQUAL(OTAComponent::State::Error, ota.getState());
+    TEST_ASSERT_EQUAL_STRING("SHA256 could not be computed", ota.getLastError().c_str());
+}
+
+void test_ota_download_without_hash_still_commits_when_the_hash_cannot_start() {
+    // No hash asked: the download installs unverified, as it always has.
+    HAL::Platform::setSha256RefusedForTest(true);
+    OTAComponent ota;
+    runDownloadWithExpectedSha(ota, "");
+    HAL::Platform::setSha256RefusedForTest(false);
+
+    TEST_ASSERT_EQUAL_UINT32(1, HAL::OTAUpdate::s_stubEndCalls);
+    TEST_ASSERT_NOT_EQUAL(OTAComponent::State::Error, ota.getState());
+}
+
 void test_ota_require_upload_hash_refuses_before_touching_flash() {
     // The refusal has to land before HAL::OTAUpdate::begin(), which erases flash.
     // Refusing afterwards would destroy the running firmware to reject an upload
@@ -1265,6 +1319,10 @@ int main(int argc, char** argv) {
     RUN_TEST(test_ota_upload_sha_mismatch_never_commits);
     RUN_TEST(test_ota_upload_sha_match_commits);
     RUN_TEST(test_ota_upload_without_hash_still_commits);
+    RUN_TEST(test_ota_upload_hash_that_cannot_start_is_refused);
+    RUN_TEST(test_ota_upload_without_hash_is_refused_when_the_hash_cannot_start);
+    RUN_TEST(test_ota_download_hash_that_cannot_start_is_refused_by_name);
+    RUN_TEST(test_ota_download_without_hash_still_commits_when_the_hash_cannot_start);
     RUN_TEST(test_ota_require_upload_hash_refuses_before_touching_flash);
 
     // Lifecycle events (BUG-21)

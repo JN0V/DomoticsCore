@@ -636,6 +636,17 @@ void test_status_string_names_each_core_constant(void) {
     }
 }
 
+// #506: ESP32 core 3 and later report a station that is not started as
+// WL_STOPPED (254); the Wi-Fi page showed "Unknown (254)" for it.
+void test_status_string_names_stopped(void) {
+    WifiComponent wifi;
+    HAL::WiFiImpl::setRawStatusForTest(WL_STOPPED);
+    TEST_ASSERT_EQUAL_STRING("Stopped", wifi.getConnectionStatus().c_str());
+    HAL::WiFiImpl::setRawStatusForTest(254);
+    TEST_ASSERT_EQUAL_STRING("Stopped", wifi.getConnectionStatus().c_str());
+    TEST_ASSERT_EQUAL_STRING("Wifi Status: Stopped", wifi.getDetailedStatus().c_str());
+}
+
 void test_status_string_unnamed_value_is_unknown(void) {
     WifiComponent wifi;
     HAL::WiFiImpl::setRawStatusForTest(WL_NO_SHIELD);
@@ -682,6 +693,7 @@ int main(int argc, char** argv) {
 
     // Status text
     RUN_TEST(test_status_string_names_each_core_constant);
+    RUN_TEST(test_status_string_names_stopped);
     RUN_TEST(test_status_string_unnamed_value_is_unknown);
 
     return UNITY_END();
