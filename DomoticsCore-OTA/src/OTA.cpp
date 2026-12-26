@@ -13,6 +13,10 @@ using namespace DomoticsCore::Components;
 
 namespace {
 
+// #506: what an install refused for a hash that could not run says. On an ESP32
+// the hash needs memory of its own (PSA crypto on Arduino core 4) and may find none.
+const char* const SHA256_UNAVAILABLE = "SHA256 could not be computed";
+
 // #454: a fingerprint of a firmware's bytes, to tell whether the update
 // address still serves the firmware installed from it. Not a trust decision
 // (a match only skips an install), so FNV-1a 64 and the byte count suffice,
@@ -465,12 +469,21 @@ bool OTAComponent::finalizeUpload() {
     // end(true) is the point of no return — it switches the ESP32 boot partition
     // and stages the ESP8266 eboot copy — and no Arduino core lets the
     // application undo it. See the contract in Update_HAL.h.
+    // #506: a hash that could not start (an ESP32 short of memory for it) leaves
+    // no digest to verify, and the image is refused for that, saying so.
     uint8_t digest[32];
-    uploadSha.finish(digest);
+    const bool hashed = uploadSha.finish(digest);
+    const char* refusal = nullptr;
+    if (!hashed) {
+        refusal = SHA256_UNAVAILABLE;
+    } else if (!uploadSession.expectedSha256.isEmpty() &&
+               !verifySha256(digest, uploadSession.expectedSha256)) {
+        refusal = "SHA256 mismatch";
+    }
 
-    if (!uploadSession.expectedSha256.isEmpty() &&
-        !verifySha256(digest, uploadSession.expectedSha256)) {
-        lastError = "SHA256 mismatch";
+    if (refusal) {
+        if (!hashed) DLOG_E(LOG_OTA, "Upload refused: the SHA-256 of the image could not be computed");
+        lastError = refusal;
         uploadSession.error = lastError;
         HAL::OTAUpdate::abort();
         uploadSession.active = false;
@@ -882,11 +895,15 @@ bool OTAComponent::installFromUrl(const String& url, const String& expectedSha25
     // finish() releases the hash context on every platform, so the error paths
     // below need no shaCtx.abort() — only the download failure above, which
     // returns before the digest is ever finalized.
+    // #506: with a hash to match, one that could not be computed refuses the
+    // image under its own name rather than as a mismatch. Without one the
+    // download installs unverified, as it always has.
     uint8_t digest[32];
-    shaCtx.finish(digest);
+    const bool hashed = shaCtx.finish(digest);
 
-    if (!expectedSha256.isEmpty() && !verifySha256(digest, expectedSha256)) {
-        lastError = "SHA256 mismatch";
+    if (!expectedSha256.isEmpty() && (!hashed || !verifySha256(digest, expectedSha256))) {
+        lastError = hashed ? "SHA256 mismatch" : SHA256_UNAVAILABLE;
+        if (!hashed) DLOG_E(LOG_OTA, "Download refused: the SHA-256 of the image could not be computed");
         HAL::OTAUpdate::abort();
         transition(State::Error, lastError);
         publishStatusEvent(DomoticsCore::OTAEvents::EVENT_ERROR, [this](JsonDocument& doc){

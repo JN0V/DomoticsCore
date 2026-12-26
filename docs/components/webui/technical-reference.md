@@ -608,7 +608,7 @@ All constants (`WEBUI_WS_BUFFER_SIZE`, `WEBUI_MAX_PROVIDERS`, `WEBUI_MAX_WS_CLIE
 
 | Function | Signature | Description |
 |----------|-----------|-------------|
-| `createProgmemResponse` | `AsyncWebServerResponse* createProgmemResponse(request, code, contentType, data, len)` | Create a response from PROGMEM data. Uses `beginResponse_P()` on ESP8266. |
+| `createProgmemResponse` | `AsyncWebServerResponse* createProgmemResponse(request, code, contentType, data, len)` | Create a response from PROGMEM data, through `beginResponse(code, contentType, data, len)` on both cores (an `AsyncProgmemResponse`, read with `memcpy_P`). |
 | `sendGzipResponse` | `void sendGzipResponse(request, contentType, data, len, cacheSeconds = 3600)` | Send gzipped PROGMEM data with `Content-Encoding: gzip` and `Cache-Control`. |
 
 ---

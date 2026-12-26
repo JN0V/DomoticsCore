@@ -209,8 +209,10 @@ inline void setupWebUIProviders(
             request->send(500, "application/json", "{\"error\":\"core dump unreadable\"}");
             return;
         }
-        ++coreDumpDownloads;
-        request->onDisconnect([]() { if (coreDumpDownloads > 0) --coreDumpDownloads; });
+        // A read and a write, spelled out: ++ and -- on a volatile are
+        // deprecated in C++20, which Arduino core 3 and later compile with.
+        coreDumpDownloads = coreDumpDownloads + 1;
+        request->onDisconnect([]() { if (coreDumpDownloads > 0) coreDumpDownloads = coreDumpDownloads - 1; });
         AsyncWebServerResponse* response = request->beginResponse("application/octet-stream", st.size,
             [size = st.size](uint8_t* buffer, size_t maxLen, size_t index) -> size_t {
                 const size_t n = HAL::Platform::coreDumpRead(static_cast<uint32_t>(index), buffer, maxLen);

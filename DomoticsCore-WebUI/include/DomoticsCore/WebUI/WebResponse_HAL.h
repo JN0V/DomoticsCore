@@ -53,12 +53,12 @@ inline AsyncWebServerResponse* createProgmemResponse(
     const uint8_t* data,
     size_t len
 ) {
-#if DOMOTICS_PLATFORM_ESP32
-    // ESP32: Direct pointer to flash works
+#if DOMOTICS_PLATFORM_ESP32 || DOMOTICS_PLATFORM_ESP8266
+    // ESPAsyncWebServer 3.11.2 or later, which WebUI requires: this overload
+    // builds an AsyncProgmemResponse, read with memcpy_P, so it serves PROGMEM
+    // on ESP8266 and flash on ESP32. beginResponse_P, the ESP8266 path before,
+    // only forwards here and is deprecated.
     return request->beginResponse(code, contentType, data, len);
-#elif DOMOTICS_PLATFORM_ESP8266
-    // ESP8266: Use beginResponse_P for PROGMEM data
-    return request->beginResponse_P(code, contentType, data, len);
 #else
     // Stub: Return simple response
     return request->beginResponse(code, contentType, "Not supported");

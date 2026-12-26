@@ -107,7 +107,7 @@ bool triggerUpdateFromUrl(const String& url, const char* expectedSha256, bool fo
 
 Schedules a firmware download-and-install from the given URL on the next `loop()` iteration. When `force` is `true`, version and downgrade checks are skipped.
 
-With `expectedSha256` (hex, case-insensitive), the downloaded image is hashed as it arrives and discarded before the commit if it does not match (`SHA256 mismatch`). Without one it is installed unverified, unless `requireDownloadHash` is set. The `const char*` overload exists so that a string literal reaches the digest rather than converting to `force`.
+With `expectedSha256` (hex, case-insensitive), the downloaded image is hashed as it arrives and discarded before the commit if it does not match (`SHA256 mismatch`) or if the hash could not be computed, an ESP32 short of memory for it (`SHA256 could not be computed`). Without one it is installed unverified, unless `requireDownloadHash` is set. The `const char*` overload exists so that a string literal reaches the digest rather than converting to `force`.
 
 Returns `false` if `url` is empty, or if `requireDownloadHash` is set and no digest is given (`getLastError()` then reads `Firmware hash required`).
 
@@ -322,7 +322,7 @@ When `allowDowngrades` is `false` (default) and a manifest provides a version th
 
 ### SHA-256 Verification
 
-After a remote download completes, if the manifest provided a `sha256` field, the component compares the SHA-256 digest of the downloaded data against the expected hex string. Mismatches transition the state to `Error` with `"SHA256 mismatch"`.
+After a remote download completes, if the manifest provided a `sha256` field, the component compares the SHA-256 digest of the downloaded data against the expected hex string. Mismatches transition the state to `Error` with `"SHA256 mismatch"`; a digest that could not be computed, an ESP32 short of memory for the hash, with `"SHA256 could not be computed"`.
 
 ---
 
@@ -356,7 +356,7 @@ Writes a chunk of firmware data to the HAL. On both ESP32 and ESP8266, this writ
 bool finalizeUpload();
 ```
 
-Finishes the session's digest and, when an expected SHA-256 was supplied, verifies it **before** calling `HAL::OTAUpdate::end()`. Returns `false` if no upload is active, if the digest does not match (`lastError` is `"SHA256 mismatch"`), or if `end()` fails.
+Finishes the session's digest and, when an expected SHA-256 was supplied, verifies it **before** calling `HAL::OTAUpdate::end()`. Returns `false` if no upload is active, if the digest does not match (`lastError` is `"SHA256 mismatch"`), if the digest could not be computed, an ESP32 short of memory for the hash, with or without an expected SHA-256 (`lastError` is `"SHA256 could not be computed"`), or if `end()` fails.
 
 The ordering is the security property, not a style choice. `end()` is the point of no return — it switches the ESP32 boot partition and stages the ESP8266 eboot copy — and no Arduino core lets the application undo it, so a rejected image must never reach it. See the contract in `Update_HAL.h`, and SEC-2 in the roadmap for what it cost to learn.
 

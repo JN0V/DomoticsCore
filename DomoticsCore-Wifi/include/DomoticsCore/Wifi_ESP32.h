@@ -12,6 +12,15 @@
 #include <WiFiClient.h>
 #include <WiFiClientSecure.h>
 #include "WifiScanDeadline.h"
+#include <esp_arduino_version.h>
+
+// Arduino core 3 and later (espressif32 8.0.0 on) add WL_STOPPED (254): the
+// status of a station interface that is not started, which is what an ESP32
+// in AP mode or with its radio off reports. Core 2 has no such constant.
+// getConnectionStatusString() names it only where this is set.
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+#define DOMOTICS_WIFI_HAS_STOPPED 1
+#endif
 
 namespace DomoticsCore {
 namespace HAL {
