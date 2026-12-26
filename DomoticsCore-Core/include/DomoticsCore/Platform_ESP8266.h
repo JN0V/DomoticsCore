@@ -499,10 +499,12 @@ public:
         br_sha256_update(&ctx, data, len);
     }
 
-    void finish(uint8_t* digest) {
-        if (!active) return;
+    /** @return true when `digest` holds the hash; false (digest zeroed) after abort(). BearSSL's hash never fails. */
+    bool finish(uint8_t* digest) {
+        if (!active) { memset(digest, 0, 32); return false; }
         br_sha256_out(&ctx, digest);
         active = false;
+        return true;
     }
 
     void abort() {

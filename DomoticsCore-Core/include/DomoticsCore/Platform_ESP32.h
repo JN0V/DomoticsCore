@@ -526,9 +526,15 @@ inline bool isInternalLEDInverted() {
 /**
  * @brief SHA256 hash computation for ESP32 using mbedtls.
  *
- * IDF 4 and 5 (Arduino cores 2 and 3) use the legacy mbedtls_sha256 API.
- * IDF 6 (Arduino core 4) has only the PSA crypto API, so it hashes with
- * psa_hash_*; a setup PSA refuses leaves the object inactive, as abort() does.
+ * IDF 4 and 5 (Arduino cores 2 and 3) use the mbedtls_sha256 API: IDF 4's
+ * Mbed TLS 2 through its *_ret functions, IDF 5's Mbed TLS 3 through the same
+ * names without the suffix. IDF 6 (Arduino core 4) has only the PSA crypto
+ * API, so it hashes with psa_hash_*.
+ *
+ * A hash that cannot start (PSA or Mbed TLS short of memory) or fails on the
+ * way leaves the object inactive, as abort() does: finish() then returns false
+ * and zeroes the digest rather than leave it unwritten. A caller that verifies
+ * an image refuses it on false (OTA does).
  */
 class SHA256 {
 public:
@@ -548,11 +554,17 @@ public:
         if (psa_hash_update(&op, data, len) != PSA_SUCCESS) abort();
     }
 
-    void finish(uint8_t* digest) {
-        if (!active) return;
+    /** @return true when `digest` holds the hash; false (digest zeroed) when it could not run. */
+    bool finish(uint8_t* digest) {
+        if (!active) { memset(digest, 0, 32); return false; }
         size_t written = 0;
-        if (psa_hash_finish(&op, digest, 32, &written) != PSA_SUCCESS) psa_hash_abort(&op);
+        const bool ok = psa_hash_finish(&op, digest, 32, &written) == PSA_SUCCESS && written == 32;
+        if (!ok) {
+            psa_hash_abort(&op);
+            memset(digest, 0, 32);
+        }
         active = false;
+        return ok;
     }
 
     void abort() {
@@ -562,21 +574,25 @@ public:
     }
 #else
     void begin() {
+        if (active) mbedtls_sha256_free(&ctx);
         mbedtls_sha256_init(&ctx);
-        mbedtls_sha256_starts(&ctx, 0);
-        active = true;
+        active = sha256Starts(&ctx) == 0;
+        if (!active) mbedtls_sha256_free(&ctx);
     }
 
     void update(const uint8_t* data, size_t len) {
         if (!active) return;
-        mbedtls_sha256_update(&ctx, data, len);
+        if (sha256Update(&ctx, data, len) != 0) abort();
     }
 
-    void finish(uint8_t* digest) {
-        if (!active) return;
-        mbedtls_sha256_finish(&ctx, digest);
+    /** @return true when `digest` holds the hash; false (digest zeroed) when it could not run. */
+    bool finish(uint8_t* digest) {
+        if (!active) { memset(digest, 0, 32); return false; }
+        const bool ok = sha256Finish(&ctx, digest) == 0;
+        if (!ok) memset(digest, 0, 32);
         mbedtls_sha256_free(&ctx);
         active = false;
+        return ok;
     }
 
     void abort() {
@@ -596,6 +612,15 @@ private:
     psa_hash_operation_t op = psa_hash_operation_init();
 #else
     mbedtls_sha256_context ctx;
+#if ESP_IDF_VERSION_MAJOR >= 5
+    static int sha256Starts(mbedtls_sha256_context* c) { return mbedtls_sha256_starts(c, 0); }
+    static int sha256Update(mbedtls_sha256_context* c, const uint8_t* d, size_t n) { return mbedtls_sha256_update(c, d, n); }
+    static int sha256Finish(mbedtls_sha256_context* c, uint8_t* out) { return mbedtls_sha256_finish(c, out); }
+#else
+    static int sha256Starts(mbedtls_sha256_context* c) { return mbedtls_sha256_starts_ret(c, 0); }
+    static int sha256Update(mbedtls_sha256_context* c, const uint8_t* d, size_t n) { return mbedtls_sha256_update_ret(c, d, n); }
+    static int sha256Finish(mbedtls_sha256_context* c, uint8_t* out) { return mbedtls_sha256_finish_ret(c, out); }
+#endif
 #endif
 };
 

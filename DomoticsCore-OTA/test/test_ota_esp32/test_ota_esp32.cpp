@@ -30,6 +30,9 @@
 #include <Update.h>
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
+// ESP_IMAGE_HEADER_MAGIC. Arduino core 2 brought it in through Update.h; cores
+// 3 and 4 do not, so it is named here.
+#include <esp_app_format.h>
 
 #include <DomoticsCore/OTA.h>
 #include <DomoticsCore/Update_HAL.h>

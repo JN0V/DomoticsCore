@@ -16,7 +16,9 @@
 // the ESP32 core's numbering (WL_DISCONNECTED = 6), and with
 // -DDOMOTICS_WIFI_STUB_ESP8266_STATUS in the ESP8266 core 3.1.2 one
 // (WL_WRONG_PASSWORD = 6, WL_DISCONNECTED = 7), so a native build reads the
-// text an ESP8266 shows. setRawStatusForTest() takes these.
+// text an ESP8266 shows. setRawStatusForTest() takes these. The ESP32 numbering
+// is core 3's, with WL_STOPPED = 254 (DOMOTICS_WIFI_HAS_STOPPED, as Wifi_ESP32.h
+// sets it there); core 2 numbers the rest the same and has no WL_STOPPED.
 #if DOMOTICS_WIFI_STUB_ESP8266_STATUS
 #define DOMOTICS_WIFI_HAS_WRONG_PASSWORD 1
 typedef enum {
@@ -31,7 +33,9 @@ typedef enum {
     WL_DISCONNECTED    = 7
 } wl_status_t;
 #else
+#define DOMOTICS_WIFI_HAS_STOPPED 1
 typedef enum {
+    WL_STOPPED         = 254,
     WL_NO_SHIELD       = 255,
     WL_IDLE_STATUS     = 0,
     WL_NO_SSID_AVAIL   = 1,

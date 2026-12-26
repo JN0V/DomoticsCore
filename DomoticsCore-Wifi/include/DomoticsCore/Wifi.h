@@ -1241,6 +1241,8 @@ private:
     // WL_WRONG_PASSWORD = 6 and WL_DISCONNECTED = 7. The HAL that defines
     // WL_WRONG_PASSWORD says so with DOMOTICS_WIFI_HAS_WRONG_PASSWORD
     // (Wifi_ESP8266.h; Wifi_Stub.h under DOMOTICS_WIFI_STUB_ESP8266_STATUS).
+    // ESP32 core 3 and later add WL_STOPPED = 254, a station that is not
+    // started; the HAL that has it says so with DOMOTICS_WIFI_HAS_STOPPED.
     String getConnectionStatusString() const {
         uint8_t status = HAL::WiFiHAL::getRawStatus();
         switch (status) {
@@ -1254,6 +1256,9 @@ private:
             case WL_WRONG_PASSWORD:  return "Wrong password";
 #endif
             case WL_DISCONNECTED:    return "Disconnected";
+#if DOMOTICS_WIFI_HAS_STOPPED
+            case WL_STOPPED:         return "Stopped";
+#endif
             default: return "Unknown (" + String(status) + ")";
         }
     }

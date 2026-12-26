@@ -862,15 +862,33 @@ inline bool isInternalLEDInverted() {
 }
 
 /**
+ * @brief Whether the stub SHA256 refuses to start, as an ESP32 hash short of
+ *        memory does; set by a test, read by begin().
+ */
+inline bool& stubSha256Refused() {
+    static bool refused = false;
+    return refused;
+}
+inline void setSha256RefusedForTest(bool refused) { stubSha256Refused() = refused; }
+
+/**
  * @brief SHA256 hash computation (stub - no-op).
+ *
+ * Every digest is 32 zero bytes. finish() returns false, as on a board, when
+ * the hash did not start (setSha256RefusedForTest) or was aborted.
  */
 class SHA256 {
 public:
-    SHA256() {}
-    void begin() {}
+    SHA256() { begin(); }
+    void begin() { active = !stubSha256Refused(); }
     void update(const uint8_t*, size_t) {}
-    void finish(uint8_t* digest) { memset(digest, 0, 32); }
-    void abort() {}
+    bool finish(uint8_t* digest) {
+        memset(digest, 0, 32);
+        const bool ok = active;
+        active = false;
+        return ok;
+    }
+    void abort() { active = false; }
     
     static String toHex(const uint8_t* digest, size_t len = 32) {
         static const char* hex = "0123456789abcdef";
@@ -882,6 +900,9 @@ public:
         }
         return out;
     }
+
+private:
+    bool active = false;
 };
 
 

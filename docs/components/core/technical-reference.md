@@ -690,7 +690,7 @@ lwIP before the sketch; the stub is scripted with `setCanOpenServerForTest()`.
 
 | Symbol | Kind | Description |
 |--------|------|-------------|
-| `HAL::SHA256` | Type alias | Alias for `Platform::SHA256`. Provides SHA-256 hash computation (uses mbedtls on ESP32). Methods: `begin()`, `update(data, len)`, `finish(digest)`, `abort()`, `toHex(digest, len)`. |
+| `HAL::SHA256` | Type alias | Alias for `Platform::SHA256`. Provides SHA-256 hash computation (Mbed TLS on ESP32 cores 2 and 3, PSA crypto on core 4, BearSSL on ESP8266). Methods: `begin()`, `update(data, len)`, `finish(digest)`, `abort()`, `toHex(digest, len)`. `finish()` returns `false`, the digest zeroed, when the hash could not run (an ESP32 short of memory to start it) or was aborted. |
 | `HAL::PI` | `constexpr double` | Mathematical constant PI for platform-independent trigonometry (e.g., LED effects). |
 
 ### Shared Arduino Utilities (`Platform_Arduino.h`)
