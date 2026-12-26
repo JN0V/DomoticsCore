@@ -646,7 +646,9 @@ inline bool MQTTComponent::connectInternal() {
     mqttClient->setBufferSize(MQTT_MAX_PACKET_SIZE);
     DLOG_D(LOG_MQTT, "MQTT buffer size set to %d bytes", MQTT_MAX_PACKET_SIZE);
     
-    // Yield before blocking connection to prevent watchdog issues
+    // The connect below blocks loop(). yield() lets other tasks run (and feeds
+    // the ESP8266 software watchdog) but does not feed the loop watchdog: the
+    // client's own connect and handshake limits keep the attempt within it.
     HAL::Platform::yield();
 
     if (config.enableLWT) {
@@ -683,7 +685,6 @@ inline bool MQTTComponent::connectInternal() {
         }
     }
 
-    // Yield after blocking connection to allow watchdog reset
     HAL::Platform::yield();
 
     return success;

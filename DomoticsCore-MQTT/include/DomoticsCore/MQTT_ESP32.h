@@ -11,6 +11,7 @@
 #define MQTT_MAX_PACKET_SIZE 2048
 #endif
 
+#include <esp_arduino_version.h>
 #include <PubSubClient.h>
 #include <WiFiClient.h>
 #include <WiFiClientSecure.h>
@@ -25,6 +26,27 @@ namespace MQTT {
 #define DOMOTICS_MQTT_QUEUE_BYTES 32768
 #endif
 constexpr size_t kQueueByteBudget = DOMOTICS_MQTT_QUEUE_BYTES;
+
+// A connection attempt runs inside loop(), which the loop watchdog (30 s by
+// default) must see return. WiFiClientSecure waits 30 s for TCP and 120 s for
+// the handshake by default, so a silent broker outlasted it; with these limits a
+// TLS attempt ends within about 20 s (TCP, then handshake, then CONNACK), the
+// broker's name lookup aside.
+#ifndef DOMOTICS_MQTT_TLS_CONNECT_TIMEOUT_MS
+#define DOMOTICS_MQTT_TLS_CONNECT_TIMEOUT_MS 5000
+#endif
+#ifndef DOMOTICS_MQTT_TLS_HANDSHAKE_TIMEOUT_S
+#define DOMOTICS_MQTT_TLS_HANDSHAKE_TIMEOUT_S 10
+#endif
+#ifndef DOMOTICS_MQTT_TLS_SOCKET_TIMEOUT_S
+#define DOMOTICS_MQTT_TLS_SOCKET_TIMEOUT_S 5
+#endif
+/** @brief Wait for the broker's TCP answer over TLS; also bounds each TLS write. */
+constexpr uint32_t kTlsConnectTimeoutMs = DOMOTICS_MQTT_TLS_CONNECT_TIMEOUT_MS;
+/** @brief Wait for the TLS handshake to complete, once TCP is up. */
+constexpr unsigned long kTlsHandshakeTimeoutS = DOMOTICS_MQTT_TLS_HANDSHAKE_TIMEOUT_S;
+/** @brief PubSubClient's wait for CONNACK, and for each byte of a packet, over TLS (its default is 15 s). */
+constexpr uint16_t kTlsSocketTimeoutS = DOMOTICS_MQTT_TLS_SOCKET_TIMEOUT_S;
 
 /**
  * @brief ESP32 MQTT client implementation
@@ -48,6 +70,18 @@ public:
         : client(useTLS_ ? (Client&)wifiClientSecure : (Client&)wifiClient)
         , useTLS(useTLS_) {
         if (useTLS_ && caCert) wifiClientSecure.setCACert(caCert);
+        if (useTLS_) {
+            // Core 2.x sets the TCP wait in seconds through setTimeout(); cores 3
+            // and later name it setConnectionTimeout(), in ms, and their
+            // setTimeout() is Stream's, which would not reach it.
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+            wifiClientSecure.setConnectionTimeout(kTlsConnectTimeoutMs);
+#else
+            wifiClientSecure.setTimeout((kTlsConnectTimeoutMs + 999) / 1000);
+#endif
+            wifiClientSecure.setHandshakeTimeout(kTlsHandshakeTimeoutS);
+            client.setSocketTimeout(kTlsSocketTimeoutS);
+        }
     }
 
     bool connect(const char* id,
@@ -68,7 +102,9 @@ public:
 
     int lastTlsError(char* buf, size_t size) override {
         if (!useTLS) return MQTTClient::lastTlsError(buf, size);
-        // -1 is the TCP connection failing, before any TLS took place.
+        // -1 is the client's own code, not mbedTLS's: the TCP connection failing,
+        // or the handshake outlasting kTlsHandshakeTimeoutS. It names no TLS
+        // reason, so it is reported as none: the error stays "Connection failed".
         const int err = wifiClientSecure.lastError(buf, size);
         if (err == -1) return MQTTClient::lastTlsError(buf, size);
         return err;

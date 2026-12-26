@@ -425,6 +425,16 @@ cfg.caCert = kBrokerCa;   // kept by pointer: static storage
 The HAL implementations select the transport at construction time:
 
 - **ESP32**: `WiFiClientSecure` with `setCACert()`, which keeps the pointer. Certificate dates are not checked: the Arduino core's mbedTLS is built without them, so an expired certificate from the right CA is accepted. A known limit, left at the framework's default.
+
+  A connection attempt runs inside `loop()`, which the loop watchdog must see return within `SystemConfig::loopWatchdogSeconds` (30 s by default). `WiFiClientSecure` would wait 30 s for TCP and 120 s for the handshake, so a broker that does not answer restarted the device; the ESP32 client is given shorter limits instead, so an attempt over TLS ends within about 20 s, plus the broker's name lookup. The reconnection backoff (doubling from `reconnectDelay`, 1 s, up to `maxReconnectDelay`, 30 s) counts from the start of an attempt, not its end: while it is shorter than the attempt, the next attempt starts as soon as `loop()` comes round again, so the first ones follow each other at once, each with its own return from `loop()` between them. The limits:
+
+  | Limit | Default | Override at build time |
+  |---|---|---|
+  | TCP connection (and each TLS write) | 5 000 ms | `DOMOTICS_MQTT_TLS_CONNECT_TIMEOUT_MS` |
+  | TLS handshake, once TCP is up | 10 s | `DOMOTICS_MQTT_TLS_HANDSHAKE_TIMEOUT_S` |
+  | PubSubClient's wait for CONNACK and for each byte of a packet | 5 s (PubSubClient's own default is 15 s) | `DOMOTICS_MQTT_TLS_SOCKET_TIMEOUT_S` |
+
+  Their sum must stay below `loopWatchdogSeconds`: a lower watchdog, or longer limits, can restart the device again while the broker is down. Plain MQTT keeps the core's defaults (3 s for TCP on ESP32).
 - **ESP8266**: `WiFiClientSecure` (BearSSL) with the CA parsed into trust anchors the client owns. Its record buffers are cut to 1 KB each way (`HAL::MQTT::kTlsBufferBytes`): the default 16 KB receive buffer does not fit beside a System, and the smaller one makes BearSSL ask the broker for short records with the max fragment length extension, which the broker must accept (Mosquitto over OpenSSL does). Certificate dates are checked against the system clock, so the handshake fails until NTP has synced.
 - **Native stub**: records the flag and the CA pointer; `failTlsForTest()` makes its handshakes fail.
 
@@ -713,7 +723,7 @@ The private `connectInternal()` method handles the actual TCP+MQTT handshake. It
 
 1. **Refreshes the PubSubClient server pointer** -- defensive measure against dangling `const char*` after config changes.
 2. **Sets buffer size** to `MQTT_MAX_PACKET_SIZE` -- prevents silent buffer downgrades after reconnections.
-3. **Calls `HAL::Platform::yield()`** before and after the blocking PubSubClient `connect()` call to prevent ESP watchdog timer resets.
+3. **Calls `HAL::Platform::yield()`** before and after the blocking PubSubClient `connect()` call. That lets other tasks run and feeds the ESP8266 software watchdog, but it does not feed the ESP32 loop watchdog (`SystemConfig::loopWatchdogSeconds`, 30 s by default): the attempt blocks `loop()` for its whole length, which the client's own limits keep shorter than that (see [TLS/SSL Configuration](#tlsssl-configuration)).
 
 The method branches into four code paths depending on whether LWT and authentication credentials are configured, all delegating to the HAL `connect()` interface.
 
