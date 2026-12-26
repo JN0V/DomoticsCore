@@ -24,6 +24,7 @@ Part of the [DomoticsCore-WebUI Project Context](project-context.md) (AI referen
 
 | File | Lines | Purpose |
 |------|-------|---------|
+| `AsyncWebServerMinimum.h` | 32 | Includes `<ESPAsyncWebServer.h>` and stops the build (`#error`) on a version older than 3.11.2 (CVE-2026-54571, CVE-2026-62966) |
 | `DeclaredApiHandler.h` | 38 | Single `AsyncWebHandler` answering `GET` on every path declared with `withAPI()` |
 | `ProviderRegistry.h` | 345 | Context-to-provider map, provider discovery, enable/disable, schema chunk state |
 | `StreamingContextSerializer.h` | 921 | State-machine JSON serializer for chunked HTTP responses (zero intermediate allocation) |

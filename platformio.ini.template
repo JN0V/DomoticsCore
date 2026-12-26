@@ -27,7 +27,7 @@ lib_compat_mode = strict
 # in library.json because symlinked libraries don't auto-resolve dependencies
 lib_deps = 
     bblanchon/ArduinoJson@^7.0.0
-    ESP32Async/ESPAsyncWebServer@^3.8.0
+    ESP32Async/ESPAsyncWebServer@^3.11.2
     ESP32Async/AsyncTCP@^3.4.8
     symlink://../../../DomoticsCore-Core
     # Add other component symlinks as needed:

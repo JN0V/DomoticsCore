@@ -8,7 +8,7 @@
 #include "DomoticsCore/IWebUIProvider.h"
 #include "DomoticsCore/ComponentRegistry.h"
 #include "DomoticsCore/BaseWebUIComponents.h"
-#include <ESPAsyncWebServer.h>
+#include "DomoticsCore/WebUI/AsyncWebServerMinimum.h"  // <ESPAsyncWebServer.h>, 3.11.2 or later
 #include <ArduinoJson.h>
 #include "DomoticsCore/Filesystem_HAL.h"
 #include <vector>

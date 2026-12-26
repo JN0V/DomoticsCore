@@ -556,7 +556,7 @@ for (auto& s : sensors) {
 **Root `library.json`** (version 2.0.0) defines:
 - **Include paths** for all 12 components (`-IDomoticsCore-*/include`)
 - **Source filter** (`+<DomoticsCore-*/src/*>`) to collect `.cpp` files
-- **External dependencies**: ArduinoJson ^7.0.0, ESPAsyncWebServer ^3.8.0, AsyncTCP ^3.4.8, PubSubClient ^2.8
+- **External dependencies**: ArduinoJson ^7.0.0, ESPAsyncWebServer ^3.11.2, AsyncTCP ^3.4.8, PubSubClient ^2.8
 - **WebUI build script**: `DomoticsCore-WebUI/embed_webui.py` (compiles HTML/CSS/JS into gzip-compressed C++ headers)
 - **`lib_archive: false`**: Required for monorepo structure
 - **Frameworks**: Arduino

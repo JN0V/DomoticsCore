@@ -1,7 +1,7 @@
 #pragma once
 
 #include <DomoticsCore/Platform_HAL.h>
-#include <ESPAsyncWebServer.h>
+#include "DomoticsCore/WebUI/AsyncWebServerMinimum.h"  // <ESPAsyncWebServer.h>, 3.11.2 or later
 #include <AsyncEventSource.h>
 #include <functional>
 #include "DomoticsCore/Logger.h"
