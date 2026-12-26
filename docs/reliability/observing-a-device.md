@@ -60,13 +60,14 @@ nothing on the wire.
    `default.csv` and `min_spiffs.csv` both have one (64 KB at
    `0x3F0000`); a custom table without it keeps no dump, and the crash
    payload's `coredump` field says so.
-7. **ESP32: the Arduino core version.** The loop watchdog
-   (`SystemConfig::loopWatchdogSeconds`, 30 s) arms on Arduino core 2.x
-   (ESP-IDF 4). On core 3.x (IDF 5) it compiles with a `#warning` and arms
-   nothing, and the boot log says so: a `loop()` that blocks forever stays
-   blocked, with no reboot and no record, because the Arduino loop task
-   is not on the task watchdog by default. A 3.x device needs its own
-   watchdog until that port lands.
+7. **ESP32: the loop watchdog.** The loop watchdog
+   (`SystemConfig::loopWatchdogSeconds`, 30 s) arms on Arduino cores 2,
+   3 and 4 (ESP-IDF 4, 5 and 6), and the boot log says
+   `Loop watchdog armed: 30 s`. Without it a `loop()` that blocks forever
+   stays blocked, with no reboot and no record, because the Arduino loop
+   task is not on the task watchdog by default. A boot log that says
+   `Loop watchdog requested (30 s) but did not arm` means the task
+   watchdog refused the setting: that device is not watched.
 8. **An MQTT client id of at most 80 characters, without `+` or `#`.**
    Telemetry refuses to configure itself otherwise, with one warning.
 9. **A sketch that defines its own `custom_crash_callback`** (ESP8266)
