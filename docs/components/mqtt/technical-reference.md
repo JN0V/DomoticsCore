@@ -426,7 +426,7 @@ The HAL implementations select the transport at construction time:
 
 - **ESP32**: `WiFiClientSecure` with `setCACert()`, which keeps the pointer. Certificate dates are not checked: the Arduino core's mbedTLS is built without them, so an expired certificate from the right CA is accepted. A known limit, left at the framework's default.
 
-  A connection attempt runs inside `loop()`, which the loop watchdog must see return within `SystemConfig::loopWatchdogSeconds` (30 s by default). `WiFiClientSecure` would wait 30 s for TCP and 120 s for the handshake, so a broker that does not answer restarted the device; the ESP32 client is given shorter limits instead, so an attempt over TLS ends within about 20 s, plus the broker's name lookup, and the next one follows the reconnection backoff:
+  A connection attempt runs inside `loop()`, which the loop watchdog must see return within `SystemConfig::loopWatchdogSeconds` (30 s by default). `WiFiClientSecure` would wait 30 s for TCP and 120 s for the handshake, so a broker that does not answer restarted the device; the ESP32 client is given shorter limits instead, so an attempt over TLS ends within about 20 s, plus the broker's name lookup. The reconnection backoff (doubling from `reconnectDelay`, 1 s, up to `maxReconnectDelay`, 30 s) counts from the start of an attempt, not its end: while it is shorter than the attempt, the next attempt starts as soon as `loop()` comes round again, so the first ones follow each other at once, each with its own return from `loop()` between them. The limits:
 
   | Limit | Default | Override at build time |
   |---|---|---|

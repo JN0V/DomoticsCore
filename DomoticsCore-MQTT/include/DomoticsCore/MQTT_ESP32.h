@@ -102,7 +102,9 @@ public:
 
     int lastTlsError(char* buf, size_t size) override {
         if (!useTLS) return MQTTClient::lastTlsError(buf, size);
-        // -1 is the TCP connection failing, before any TLS took place.
+        // -1 is the client's own code, not mbedTLS's: the TCP connection failing,
+        // or the handshake outlasting kTlsHandshakeTimeoutS. It names no TLS
+        // reason, so it is reported as none: the error stays "Connection failed".
         const int err = wifiClientSecure.lastError(buf, size);
         if (err == -1) return MQTTClient::lastTlsError(buf, size);
         return err;
