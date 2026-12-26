@@ -61,7 +61,8 @@ platform = espressif32@7.1.3
 board = esp32dev
 framework = arduino
 ; Two 1.9 MB app slots instead of 1.25 MB: an image with the WebUI
-; outgrows the default slot, and OTA needs two.
+; comes close to the default slot (FullStack is over it), and OTA needs two.
+; A device already flashed with the default table: read below first.
 board_build.partitions = min_spiffs.csv
 
 lib_deps =
@@ -78,7 +79,8 @@ platform = espressif32@7.1.3
 board = esp32dev
 framework = arduino
 ; Two 1.9 MB app slots instead of 1.25 MB: an image with the WebUI
-; outgrows the default slot, and OTA needs two.
+; comes close to the default slot (FullStack is over it), and OTA needs two.
+; A device already flashed with the default table: read below first.
 board_build.partitions = min_spiffs.csv
 
 lib_deps =
@@ -91,6 +93,16 @@ an image that does not fit. `min_spiffs.csv` keeps two OTA slots of 1,966,080
 bytes and a 128 KB filesystem on a 4 MB board. In a checkout,
 `tools/check_image_size.py` fails when an image is larger than its slot.
 Short of space, see [Firmware size](docs/readme/installation.md#firmware-size).
+
+**A device already installed with the default table.** The new table reaches
+it only through a flash over USB:
+
+- Its next over-the-air update leaves the table as it is: the device keeps its
+  slots of 1,310,720 bytes and refuses a larger image, even when the check
+  says it fits the new table.
+- Its next flash over USB writes the new table: the filesystem moves and
+  shrinks to 128 KB, and the files on it are lost. The settings, kept in NVS,
+  stay.
 
 Installing only some components, or a local checkout: see [Installing from a checkout](docs/readme/installation.md).
 

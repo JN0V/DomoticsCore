@@ -9,8 +9,11 @@ board = esp32dev
 framework = arduino
 
 # Two 1.9 MB OTA slots (1,966,080 bytes) instead of default.csv's 1.25 MB:
-# an image with the WebUI outgrows the default slot, though PlatformIO's
-# "used N bytes" says it fits. Check with tools/check_image_size.py.
+# an image with the WebUI comes close to the default slot (FullStack is over
+# it), and PlatformIO's "used N bytes" says it fits when it does not. Check
+# with tools/check_image_size.py. A device already installed with default.csv
+# keeps its slots on OTA, and loses its filesystem files on the next USB
+# flash: see docs/readme/installation.md#firmware-size.
 board_build.partitions = min_spiffs.csv
 
 monitor_speed = 115200

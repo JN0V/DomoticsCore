@@ -30,15 +30,26 @@ once: PlatformIO keeps the package it already holds.
 
 An ESP32 image must fit its app slot. The default partition table
 (`default.csv`) gives two OTA slots of 1,310,720 bytes; an image with the
-WebUI outgrows it, and PlatformIO's `used N bytes from M bytes` counts the
-linked sections, not the larger `firmware.bin` written to the slot, so the
-build succeeds all the same. Set a table with two large slots:
+WebUI comes close to it, and the System `FullStack` example is over it.
+PlatformIO's `used N bytes from M bytes` counts the linked sections, not the
+larger `firmware.bin` written to the slot, so a build succeeds even when the
+image does not fit. Set a table with two large slots:
 
 ```ini
 [env:esp32dev]
 ; Two OTA slots of 1,966,080 bytes and a 128 KB filesystem on 4 MB of flash.
 board_build.partitions = min_spiffs.csv
 ```
+
+A device already installed with the default table gets the new table only
+through a flash over USB:
+
+- Its next over-the-air update leaves the table as it is: the device keeps its
+  slots of 1,310,720 bytes and refuses a larger image, even when the check
+  below says it fits the new table.
+- Its next flash over USB writes the new table: the filesystem moves and
+  shrinks to 128 KB, and the files on it are lost. The settings, kept in NVS,
+  stay.
 
 In a checkout, `tools/check_image_size.py` reads the built image and the
 partition table beside it, and fails when the image is larger than its
