@@ -42,15 +42,36 @@ class T(unittest.TestCase):
         self.assertNotIn("warning", r.stdout + r.stderr)
         self.assertIn("ok: 2 boot-path frames, none over 1024 B", r.stdout)
 
-    def test_former_exception_is_warned_like_any_other(self):
-        # logPromotedRecord is no longer hidden as a named exception.
+    def test_named_exception_not_warned_but_named_with_its_reason(self):
+        # #302, "Named exception": logPromotedRecord at 1168 B gets no
+        # warning; the result names it with the reason that it returns before
+        # components start. Other frames over the limit are still warned.
         r = run([SMALL, BIG, OTHER_BIG])
         self.assertEqual(r.returncode, 0)
         w = warnings(r)
-        self.assertEqual(len(w), 2)
+        self.assertEqual(len(w), 1)
         self.assertIn("OTAWebUI::buildContexts() uses 1216 B", w[0])
-        self.assertIn("DomoticsCore::logPromotedRecord(DomoticsCore::FlightRecorder&) "
-                      "uses 1168 B", w[1])
+        named = [l for l in r.stdout.splitlines()
+                 if l.startswith("exception:") and "logPromotedRecord" in l]
+        self.assertEqual(len(named), 1, r.stdout)
+        self.assertIn("uses 1168 B", named[0])
+        self.assertIn("returns before components start", named[0])
+
+    def test_bare_exception_name_from_the_issue_sample(self):
+        # The issue's sample line: an unscoped name matches the list's entry.
+        r = run(["DomoticsCore-Core/src/x.cpp:1:1:logPromotedRecord\t1168\tstatic\n"])
+        self.assertEqual(r.returncode, 0)
+        self.assertEqual(warnings(r), [])
+        self.assertIn("exception: logPromotedRecord uses 1168 B", r.stdout)
+        self.assertIn("returns before components start", r.stdout)
+        self.assertIn("none over 1024 B but the named exceptions", r.stdout)
+
+    def test_only_the_listed_function_is_spared(self):
+        # A name merely ending like the exception, in another scope, is warned.
+        r = run(["DomoticsCore-Core/src/x.cpp:1:1:"
+                 "void Other::logPromotedRecord()\t1168\tstatic\n"])
+        self.assertEqual(len(warnings(r)), 1)
+        self.assertNotIn("exception:", r.stdout)
 
     def test_default_limit_is_a_quarter_of_the_esp8266_stack(self):
         frame = "DomoticsCore-OTA/src/x.cpp:1:1:void f()\t{}\tstatic\n"
