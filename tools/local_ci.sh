@@ -84,6 +84,18 @@ else
 fi
 echo ""
 
+echo "6. Checking each ESP32 image fits its app slot (#507)..."
+IMAGES=$(find . -path '*/examples/*/.pio/build/esp32*/firmware.bin' -not -path './node_modules/*' | sort)
+if [ -z "$IMAGES" ]; then
+    echo -e "${YELLOW}⚠ No ESP32 example image built, skipping${NC}"
+elif python3 tools/check_image_size.py $IMAGES; then
+    echo -e "${GREEN}✓ Every ESP32 example image fits its app slot${NC}"
+else
+    echo -e "${RED}✗ An ESP32 image does not fit its app slot, or its table is unreadable${NC}"
+    ERRORS=$((ERRORS + 1))
+fi
+echo ""
+
 echo "==================================="
 if [ "$ERRORS" -eq 0 ]; then
     echo -e "${GREEN}=== All checks passed! ===${NC}"
