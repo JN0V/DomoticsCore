@@ -137,8 +137,9 @@ static bool listed(const std::string& out, const std::string& fileAndSection) {
 //   platformio-esp32cam.ini (which the platformio.ini glob misses), and
 //   platformio.ini.template. At least 80 ESP32 environments are found
 //   (the scope counts 87 in the platformio.ini files alone). FullStack's
-//   esp32dev and esp32c3, both obs-probe files and the template are
-//   among them, so an empty or partial scan cannot pass.
+//   esp32dev and esp32c3, the obs-probe's esp32dev and esp32cam, and the
+//   template's esp32dev are among them, so an empty or partial scan
+//   cannot pass.
 // - each config file is readable as PlatformIO reads it: no ERROR line.
 // Cheapest wrong change: adding the flag to [env] only. That is refused
 // because environments with their own build_unflags = -std=gnu++11 do
@@ -155,7 +156,7 @@ void test_every_esp32_environment_unflags_the_core_debug_level_zero(void) {
     TEST_ASSERT_TRUE_MESSAGE(listed(out, "DomoticsCore-System/examples/FullStack/platformio.ini:env:esp32dev"), out.c_str());
     TEST_ASSERT_TRUE_MESSAGE(listed(out, "DomoticsCore-System/examples/FullStack/platformio.ini:env:esp32c3"), out.c_str());
     TEST_ASSERT_TRUE_MESSAGE(listed(out, "tools/on-device/probes/obs-probe/platformio-esp32.ini:env:esp32dev"), out.c_str());
-    TEST_ASSERT_TRUE_MESSAGE(listed(out, "tools/on-device/probes/obs-probe/platformio-esp32cam.ini:env:"), out.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(listed(out, "tools/on-device/probes/obs-probe/platformio-esp32cam.ini:env:esp32cam"), out.c_str());
     TEST_ASSERT_TRUE_MESSAGE(listed(out, "platformio.ini.template:env:esp32dev"), out.c_str());
 }
 
