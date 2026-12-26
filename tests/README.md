@@ -156,6 +156,6 @@ pio run -t upload -t monitor
 
 ## CI Integration
 
-The CI's native job runs `pio test -e native` in every tracked project holding an `[env:native]` section; `tools/workline-tests.sh` does the same locally. `tools/local_ci.sh` runs the other local checks (versions, file sizes, compiler warnings, ESP8266 stack frames, examples), not the native suites.
+The CI's native job runs `pio test -e native` in every tracked project holding an `[env:native]` section; `tools/workline-tests.sh` does the same locally. `tools/local_ci.sh` runs the other local checks (versions, file sizes, compiler warnings, ESP8266 stack frames, examples, each ESP32 example's image against its app slot), not the native suites.
 
 The native manifests carry no `-I../DomoticsCore-X/include` flags: each component's headers reach a test through the `symlink://` entries of its `lib_deps`, which PlatformIO's Library Dependency Finder reads in place.

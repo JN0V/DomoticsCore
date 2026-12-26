@@ -59,6 +59,9 @@ python3 -m unittest discover -s tools -p 'test_check_versions.py' -v 2>&1 | tee 
 echo "== tools (check_stack_usage)"
 python3 -m unittest discover -s tools -p 'test_check_stack_usage.py' -v 2>&1 | tee "$parts/tools-stack.log"
 [ "${PIPESTATUS[0]}" -eq 0 ] || status=1
+echo "== tools (check_image_size)"
+python3 -m unittest discover -s tools -p 'test_check_image_size.py' -v 2>&1 | tee "$parts/tools-image.log"
+[ "${PIPESTATUS[0]}" -eq 0 ] || status=1
 
 python3 - "$report" "$parts" <<'PY'
 import os, sys, xml.etree.ElementTree as ET
@@ -80,7 +83,8 @@ for name in sorted(os.listdir(parts)):
         out.append(suite)
 import re
 for logname, sname in (("tools.log", "tools/check_versions"),
-                        ("tools-stack.log", "tools/check_stack_usage")):
+                        ("tools-stack.log", "tools/check_stack_usage"),
+                        ("tools-image.log", "tools/check_image_size")):
     log = open(os.path.join(parts, logname)).read()
     m = re.search(r"^Ran (\d+) tests?", log, re.M)
     fails = re.findall(r"^(?:FAIL|ERROR): (\S+) \(", log, re.M)

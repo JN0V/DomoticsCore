@@ -573,6 +573,7 @@ for (auto& s : sensors) {
 | `check_everything.sh` | Root | Full validation (build + test combined) |
 | `tools/local_ci.sh` | `tools/` | Local CI simulation (mirrors GitHub Actions pipeline) |
 | `tools/check_versions.py` | `tools/` | Validates version consistency across all components (and, given the Arduino copy as `--repo-root`, its `library.properties`) |
+| `tools/check_image_size.py` | `tools/` | Fails when a built `firmware.bin` is larger than the smallest app slot of its partition table, printing both sizes in bytes and the share used |
 | `tools/make_arduino_library.py` | `tools/` | Builds the Arduino IDE's copy of the library: one `src/`, the umbrella header `DomoticsCore.h`, the generated `WebUIAssets.h`; run by hand: `python3 tools/make_arduino_library.py <output folder>` |
 
 ### CI/CD

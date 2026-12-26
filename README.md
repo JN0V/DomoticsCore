@@ -60,6 +60,9 @@ Add to your `platformio.ini`:
 platform = espressif32@7.1.3
 board = esp32dev
 framework = arduino
+; Two 1.9 MB app slots instead of 1.25 MB: an image with the WebUI
+; outgrows the default slot, and OTA needs two.
+board_build.partitions = min_spiffs.csv
 
 lib_deps =
     jn0v/DomoticsCore@^2.5.0
@@ -74,10 +77,20 @@ Add to your `platformio.ini`:
 platform = espressif32@7.1.3
 board = esp32dev
 framework = arduino
+; Two 1.9 MB app slots instead of 1.25 MB: an image with the WebUI
+; outgrows the default slot, and OTA needs two.
+board_build.partitions = min_spiffs.csv
 
 lib_deps =
     https://github.com/JN0V/DomoticsCore.git#v2.5.0
 ```
+
+PlatformIO's `used N bytes from M bytes` counts the linked sections, not the
+`firmware.bin` written to the slot, which is larger: a build can succeed with
+an image that does not fit. `min_spiffs.csv` keeps two OTA slots of 1,966,080
+bytes and a 128 KB filesystem on a 4 MB board. In a checkout,
+`tools/check_image_size.py` fails when an image is larger than its slot.
+Short of space, see [Firmware size](docs/readme/installation.md#firmware-size).
 
 Installing only some components, or a local checkout: see [Installing from a checkout](docs/readme/installation.md).
 

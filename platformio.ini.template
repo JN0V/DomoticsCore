@@ -8,6 +8,11 @@ platform = espressif32@7.1.3
 board = esp32dev
 framework = arduino
 
+# Two 1.9 MB OTA slots (1,966,080 bytes) instead of default.csv's 1.25 MB:
+# an image with the WebUI outgrows the default slot, though PlatformIO's
+# "used N bytes" says it fits. Check with tools/check_image_size.py.
+board_build.partitions = min_spiffs.csv
+
 monitor_speed = 115200
 monitor_filters = esp32_exception_decoder
 
@@ -42,3 +47,4 @@ lib_deps =
 # - lib_ignore prevents wrong TCP stack variants
 # - lib_compat_mode=strict ensures correct library selection
 # - External deps (ArduinoJson, ESPAsyncWebServer, AsyncTCP) must be explicit
+# - min_spiffs.csv leaves a 128 KB filesystem: see docs/readme/installation.md
