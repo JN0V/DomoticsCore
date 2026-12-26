@@ -1,6 +1,6 @@
 {
   "name": "DomoticsCore-SystemInfo",
-  "version": "1.8.2",
+  "version": "1.8.3",
   "description": "DomoticsCore SystemInfo component (system metrics, CPU/heap, uptime)",
   "keywords": [
     "esp32",
