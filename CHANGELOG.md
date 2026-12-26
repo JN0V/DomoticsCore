@@ -55,6 +55,30 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 > holds an older copy in `.pio/libdeps`, run `pio pkg update` once or delete
 > its `.pio`.
 
+> **ESP32 builds move to `espressif32@8.0.0`** (Arduino core 3, ESP-IDF 5).
+> The 7.1.3 line (Arduino core 2.0.17, ESP-IDF 4.4) has had no security fixes
+> since July 2024. Every example, unit project, on-device suite and
+> `platformio.ini.template` now pins `platform = espressif32@8.0.0`; do the
+> same in your project.
+>
+> 8.0.0's build script adds `-DCORE_DEBUG_LEVEL=0` after the project's own
+> level, which compiles every log line out. Each ESP32 environment now removes
+> it; add it to your own `build_unflags`, in each ESP32 environment (a line in
+> `[env]` only is lost where an environment sets its own):
+>
+> ```ini
+> build_unflags = -std=gnu++11 -DCORE_DEBUG_LEVEL=0
+> ```
+>
+> Images grow: FullStack's `firmware.bin` goes from 1,443,088 to 1,580,464
+> bytes on `esp32dev` and from 1,514,992 to 1,718,640 on `esp32c3`, in a slot
+> of 1,966,080 (`min_spiffs.csv`, OTA kept). If you installed the 8.0.0
+> framework package before 2026-11-14, delete
+> `packages/framework-arduinoespressif32` from your PlatformIO folder
+> (`~/.platformio`) once: the registry rebuilt it that day with `-Os`, and the
+> older copy, which PlatformIO keeps, builds larger images. A project still on
+> 7.1.3 keeps building.
+
 ## [2.14.1](https://github.com/JN0V/DomoticsCore/compare/v2.14.0...v2.14.1) (2026-12-23)
 
 

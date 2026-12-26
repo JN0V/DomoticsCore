@@ -67,6 +67,26 @@ python3 tools/check_image_size.py --min-free 200000 .pio/build/esp32dev
 (a `.csv` or `partitions.bin`) or `--slot BYTES` names the slot when the build
 holds no `partitions.bin`, as on ESP8266.
 
+### Sizes on espressif32 8.0.0
+
+Arduino core 3 builds larger images than core 2.0.17. `firmware.bin` of the
+System `FullStack` example, in bytes, against a slot of 1,966,080:
+
+| Platform | `esp32dev` | `esp32c3` |
+|----------|-----------:|----------:|
+| espressif32 7.1.3 | 1,443,088 | 1,514,992 |
+| espressif32 8.0.0, logs kept | 1,580,464 | 1,718,640 |
+| espressif32 8.0.0, without `build_unflags = -DCORE_DEBUG_LEVEL=0` | 1,489,408 | 1,616,736 |
+
+An 8.0.0 image that small means the logs are compiled out: add
+`-DCORE_DEBUG_LEVEL=0` to the environment's `build_unflags`.
+
+A framework package for 8.0.0 installed before 2026-11-14 builds larger
+images: the registry rebuilt it that day with `-Os`, and PlatformIO keeps the
+copy it already holds. Delete `packages/framework-arduinoespressif32` from the
+PlatformIO folder (`~/.platformio`) and build again: it installs the current
+one.
+
 ### Short of space: `-fno-exceptions`
 
 The Arduino ESP32 core compiles C++ with exceptions on. Turning them off in
