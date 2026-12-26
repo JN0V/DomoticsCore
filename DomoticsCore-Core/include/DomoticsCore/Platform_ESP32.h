@@ -448,22 +448,37 @@ inline bool& loopWatchdogArmed_() { static bool armed = false; return armed; }
  * backtrace. **Reconfigures the TWDT timeout globally**: on ESP32 the idle
  * task's 5 s becomes the same value. Returns true only once the subscription
  * is verified.
+ *
+ * Arduino core 2.x (IDF 4) takes the timeout and the panic flag as arguments.
+ * Cores 3.x and 4.x (IDF 5 and later) take a config struct: the TWDT is
+ * already running there (the core's sdkconfig starts it), so it is
+ * reconfigured, and initialised only when the core left it off. The idle
+ * tasks it watches stay the ones the core's sdkconfig names.
  */
 inline bool enableLoopWatchdog(uint32_t seconds) {
     if (seconds == 0) return false;
 #if ESP_IDF_VERSION_MAJOR >= 5
-    // IDF 5 replaced esp_task_wdt_init(timeout, panic) with a config struct and
-    // esp_task_wdt_reconfigure(). Not ported yet (OBS-7 residual): say so at
-    // compile time, arm nothing, and let System log that it did not arm.
-    #warning "OBS-7: enableLoopWatchdog() targets the IDF 4.x task-watchdog API and does not arm on IDF 5 / Arduino 3.x"
-    return false;
+    if (seconds > UINT32_MAX / 1000) return false;
+    esp_task_wdt_config_t twdt = {};
+    twdt.timeout_ms = seconds * 1000;
+    twdt.idle_core_mask = 0;
+#if defined(CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0) && CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0
+    twdt.idle_core_mask |= 1u << 0;
+#endif
+#if defined(CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1) && CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1
+    twdt.idle_core_mask |= 1u << 1;
+#endif
+    twdt.trigger_panic = true;
+    esp_err_t err = esp_task_wdt_reconfigure(&twdt);
+    if (err == ESP_ERR_INVALID_STATE) err = esp_task_wdt_init(&twdt);   // the core left the TWDT off
+    if (err != ESP_OK) return false;
 #else
     if (esp_task_wdt_init(seconds, true) != ESP_OK) return false;
+#endif
     if (esp_task_wdt_status(NULL) != ESP_OK && esp_task_wdt_add(NULL) != ESP_OK) return false;
     if (esp_task_wdt_status(NULL) != ESP_OK) return false;
     loopWatchdogArmed_() = true;
     return true;
-#endif
 }
 
 inline void feedLoopWatchdog() {
