@@ -70,8 +70,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 > build_unflags = -std=gnu++11 -DCORE_DEBUG_LEVEL=0
 > ```
 >
-> Images grow: FullStack's `firmware.bin` goes from 1,443,088 to 1,580,464
-> bytes on `esp32dev` and from 1,514,992 to 1,718,640 on `esp32c3`, in a slot
+> Images grow: FullStack's `firmware.bin` goes from 1,443,040 to 1,579,792
+> bytes on `esp32dev` and from 1,515,120 to 1,718,672 on `esp32c3`, in a slot
 > of 1,966,080 (`min_spiffs.csv`, OTA kept). If you installed the 8.0.0
 > framework package before 2026-11-14, delete
 > `packages/framework-arduinoespressif32` from your PlatformIO folder

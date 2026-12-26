@@ -74,9 +74,9 @@ System `FullStack` example, in bytes, against a slot of 1,966,080:
 
 | Platform | `esp32dev` | `esp32c3` |
 |----------|-----------:|----------:|
-| espressif32 7.1.3 | 1,443,088 | 1,514,992 |
-| espressif32 8.0.0, logs kept | 1,580,464 | 1,718,640 |
-| espressif32 8.0.0, without `build_unflags = -DCORE_DEBUG_LEVEL=0` | 1,489,408 | 1,616,736 |
+| espressif32 7.1.3 | 1,443,040 | 1,515,120 |
+| espressif32 8.0.0, logs kept | 1,579,792 | 1,718,672 |
+| espressif32 8.0.0, without `build_unflags = -DCORE_DEBUG_LEVEL=0` | 1,489,920 | 1,617,328 |
 
 An 8.0.0 image that small means the logs are compiled out: add
 `-DCORE_DEBUG_LEVEL=0` to the environment's `build_unflags`.
