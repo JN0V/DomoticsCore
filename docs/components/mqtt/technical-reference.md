@@ -1,7 +1,7 @@
 <!-- workline
 sources: [DomoticsCore-MQTT/include/DomoticsCore/MQTT.h, DomoticsCore-MQTT/include/DomoticsCore/MQTTEvents.h, DomoticsCore-MQTT/include/DomoticsCore/MQTTWebUI.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_ESP32.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_ESP8266.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_HAL.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_Stub.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_impl.h]
 checked: e927998
-judged: b9af251
+judged: 89befda
 verified: agent:documentalist
 -->
 # DomoticsCore-MQTT -- Technical Reference

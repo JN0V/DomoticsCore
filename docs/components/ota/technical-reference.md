@@ -1,7 +1,7 @@
 <!-- workline
 sources: [DomoticsCore-OTA/include/DomoticsCore/OTA.h, DomoticsCore-OTA/include/DomoticsCore/OTAEvents.h, DomoticsCore-OTA/include/DomoticsCore/OTAWebUI.h, DomoticsCore-OTA/include/DomoticsCore/Update_ESP32.h, DomoticsCore-OTA/include/DomoticsCore/Update_ESP8266.h, DomoticsCore-OTA/include/DomoticsCore/Update_HAL.h, DomoticsCore-OTA/include/DomoticsCore/Update_Stub.h, DomoticsCore-OTA/src/OTA.cpp, DomoticsCore-OTA/test/test_ota_esp32/test_ota_esp32.cpp, DomoticsCore-OTA/test/test_ota_esp8266/test_ota_esp8266.cpp]
 checked: f815f62
-judged: aea913d
+judged: 89befda
 verified: agent:documentalist
 -->
 # DomoticsCore-OTA -- Technical Reference
@@ -66,7 +66,7 @@ ota->setConfig(cfg);
 
 Defined in `DomoticsCore/OTA.h`. Namespace: `DomoticsCore::Components`.
 
-Inherits from `IComponent`. Type key: `"ota"`. Metadata name: `"OTA"`, version: `"1.4.1"`.
+Inherits from `IComponent`. Type key: `"ota"`. Metadata name: `"OTA"`, version: `"1.11.2"`.
 
 ### Constructor
 
@@ -146,7 +146,7 @@ Idle --> Checking --> Downloading --> RebootPending (or Idle)
 | `Idle` | No update in progress. Ready for new checks or uploads. |
 | `Checking` | Fetching the manifest endpoint and evaluating version information. |
 | `Downloading` | Firmware binary is being downloaded (remote) or uploaded (manual). |
-| `Applying` | Firmware data has been received; HAL is finalizing the flash write. **Warning (C15): this state is defined in the `State` enum and referenced by `isBusy()` and `stateToString()`, but `transition(State::Applying, ...)` is never called in the current implementation (v1.4.1). The code transitions directly from `Downloading` to `RebootPending` or `Idle` via `finalizeUpdateOperation()`. The state is retained in the enum for forward compatibility but is not entered at runtime.** |
+| `Applying` | Firmware data has been received; HAL is finalizing the flash write. **Warning (C15): this state is defined in the `State` enum and referenced by `isBusy()` and `stateToString()`, but `transition(State::Applying, ...)` is never called in the current implementation. The code transitions directly from `Downloading` to `RebootPending` or `Idle` via `finalizeUpdateOperation()`. The state is retained in the enum for forward compatibility but is not entered at runtime.** |
 | `RebootPending` | Update applied successfully. If `autoReboot` is `true`, the device reboots after a 2-second grace period. |
 | `Error` | Something went wrong. `getLastError()` contains the reason. The component returns to accepting new operations. |
 
@@ -589,7 +589,7 @@ These private methods of `OTAComponent` are documented for maintainers and AI ag
 | `performCheck` | `bool performCheck(bool force)` | Orchestrates manifest fetch, version comparison, and `installFromUrl`. |
 | `fetchManifest` | `ManifestInfo fetchManifest()` | Calls `manifestFetcher` callback, parses JSON into `ManifestInfo`. |
 | `installFromUrl` | `bool installFromUrl(const String& url, const String& expectedSha256, bool allowDowngrade)` | Downloads firmware via `downloader` callback, writes chunks through HAL, computes SHA-256, calls `finalizeUpdateOperation`. |
-| `finalizeUpdateOperation` | `bool finalizeUpdateOperation(const String& source, bool autoRebootPending)` | Sets progress to 100%, emits `EVENT_COMPLETE` and `EVENT_COMPLETED` (sticky), transitions to `RebootPending` or `Idle`. |
+| `finalizeUpdateOperation` | `bool finalizeUpdateOperation(const String& source, bool autoRebootPending, const char* awaitingRebootResult = nullptr)` | Sets progress to 100%, emits `EVENT_COMPLETED` (sticky), transitions to `RebootPending` or `Idle`. |
 | `verifySha256` | `bool verifySha256(const uint8_t* digest, const String& expectedHex)` | Compares computed digest against expected hex (case-insensitive, strips spaces and colons). |
 | `isNewerVersion` | `bool isNewerVersion(const String& candidate) const` | Semantic version comparison (major.minor.patch) against `metadata.version`. |
 | `publishStatusEvent` | `void publishStatusEvent(const char* topic, fn, bool sticky)` | Builds JSON payload via callback, auto-injects `state`, `progress`, `lastResult`, and emits the bytes via EventBus. A payload under 192 bytes is serialized on the stack; a longer one takes one reserved heap buffer. |
