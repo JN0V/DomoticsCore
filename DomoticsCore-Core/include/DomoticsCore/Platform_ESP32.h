@@ -25,12 +25,18 @@
 #define DOMOTICS_LOG_OWN_OUTPUT_GUARD DomoticsCore::HAL::CoreLog::SuppressOwnOutput _dlog_own;
 
 #include "Platform_Arduino.h"
+#include <esp_idf_version.h>
+// IDF 6 (Arduino core 4) ships Mbed TLS 4, whose public crypto API is PSA:
+// the legacy <mbedtls/sha256.h> is gone from its include path.
+#if ESP_IDF_VERSION_MAJOR >= 6
+#include <psa/crypto.h>
+#else
 #include <mbedtls/sha256.h>
+#endif
 #include <esp_system.h>
 #include <esp_core_dump.h>
 #include <esp_partition.h>
 #include <esp_task_wdt.h>
-#include <esp_idf_version.h>
 #include <esp_heap_caps.h>
 #include <esp_timer.h>
 #include <esp_netif.h>
@@ -514,16 +520,47 @@ inline bool isInternalLEDInverted() {
 }
 
 // =============================================================================
-// ESP32-Specific: SHA256 (mbedtls)
+// ESP32-Specific: SHA256 (mbedtls; PSA crypto on IDF 6)
 // =============================================================================
 
 /**
  * @brief SHA256 hash computation for ESP32 using mbedtls.
+ *
+ * IDF 4 and 5 (Arduino cores 2 and 3) use the legacy mbedtls_sha256 API.
+ * IDF 6 (Arduino core 4) has only the PSA crypto API, so it hashes with
+ * psa_hash_*; a setup PSA refuses leaves the object inactive, as abort() does.
  */
 class SHA256 {
 public:
     SHA256() { begin(); }
 
+#if ESP_IDF_VERSION_MAJOR >= 6
+    void begin() {
+        if (active) psa_hash_abort(&op);
+        op = psa_hash_operation_init();
+        active = psa_crypto_init() == PSA_SUCCESS
+              && psa_hash_setup(&op, PSA_ALG_SHA_256) == PSA_SUCCESS;
+        if (!active) psa_hash_abort(&op);
+    }
+
+    void update(const uint8_t* data, size_t len) {
+        if (!active) return;
+        if (psa_hash_update(&op, data, len) != PSA_SUCCESS) abort();
+    }
+
+    void finish(uint8_t* digest) {
+        if (!active) return;
+        size_t written = 0;
+        if (psa_hash_finish(&op, digest, 32, &written) != PSA_SUCCESS) psa_hash_abort(&op);
+        active = false;
+    }
+
+    void abort() {
+        if (!active) return;
+        psa_hash_abort(&op);
+        active = false;
+    }
+#else
     void begin() {
         mbedtls_sha256_init(&ctx);
         mbedtls_sha256_starts(&ctx, 0);
@@ -547,6 +584,7 @@ public:
         mbedtls_sha256_free(&ctx);
         active = false;
     }
+#endif
 
     static String toHex(const uint8_t* digest, size_t len = 32) {
         return digestToHex(digest, len);
@@ -554,7 +592,11 @@ public:
 
 private:
     bool active = false;
+#if ESP_IDF_VERSION_MAJOR >= 6
+    psa_hash_operation_t op = psa_hash_operation_init();
+#else
     mbedtls_sha256_context ctx;
+#endif
 };
 
 // =============================================================================

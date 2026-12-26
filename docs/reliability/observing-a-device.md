@@ -62,7 +62,7 @@ nothing on the wire.
    payload's `coredump` field says so.
 7. **ESP32: the loop watchdog.** The loop watchdog
    (`SystemConfig::loopWatchdogSeconds`, 30 s) arms on Arduino cores 2,
-   3 and 4 (ESP-IDF 4 and 5), and the boot log says
+   3 and 4 (ESP-IDF 4, 5 and 6), and the boot log says
    `Loop watchdog armed: 30 s`. Without it a `loop()` that blocks forever
    stays blocked, with no reboot and no record, because the Arduino loop
    task is not on the task watchdog by default. A boot log that says
