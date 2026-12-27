@@ -1,7 +1,7 @@
 <!-- workline
 sources: [DomoticsCore-System/include/DomoticsCore/System.h, DomoticsCore-System/include/DomoticsCore/SystemConfig.h, DomoticsCore-System/include/DomoticsCore/SystemPersistence.h, DomoticsCore-System/include/DomoticsCore/SystemTelemetry.h, DomoticsCore-System/include/DomoticsCore/SystemWebUISetup.h, DomoticsCore-System/library.json]
 checked: 5adaa1e
-judged: 6f02f00
+judged: ad15778
 verified: agent:documentalist
 -->
 # DomoticsCore-System -- Technical Reference
@@ -344,7 +344,7 @@ All optional components use `__has_include()` compile-time detection. If the cor
 
 ### Home Assistant Node ID Generation
 
-The HA `nodeId` is derived from `config.deviceName`: truncated to 32 characters, lowercased, and spaces replaced with underscores.
+The HA `nodeId` is derived from `config.deviceName`: truncated to 32 characters, lowercased, and spaces replaced with underscores. The HomeAssistant component then replaces every character other than letters, digits, `_` and `-` with `_` (`HA::cleanNodeId`).
 
 ---
 
