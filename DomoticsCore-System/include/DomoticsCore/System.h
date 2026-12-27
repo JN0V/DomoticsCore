@@ -422,7 +422,8 @@ private:
             HA::setField(haConfig.swVersion, config.firmwareVersion.c_str(), HA::MAX_SW_VERSION);
             HA::setField(haConfig.manufacturer, config.manufacturer.c_str(), HA::MAX_MANUFACTURER);
             HA::setField(haConfig.model, config.model.c_str(), HA::MAX_MODEL);
-            // nodeId: copy, lowercase, replace spaces with underscores
+            // nodeId: copy, lowercase, replace spaces with underscores; the
+            // component then replaces what Home Assistant refuses (HA::cleanNodeId)
             HA::setField(haConfig.nodeId, config.deviceName.c_str(), HA::MAX_NODE_ID);
             for (size_t i = 0; haConfig.nodeId[i]; i++) {
                 if (haConfig.nodeId[i] == ' ') haConfig.nodeId[i] = '_';

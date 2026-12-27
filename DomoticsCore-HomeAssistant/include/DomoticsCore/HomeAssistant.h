@@ -53,6 +53,33 @@ inline void setField(char* dest, const char* src, size_t maxLen) {
     strncpy(dest, src, maxLen - 1);
     dest[maxLen - 1] = '\0';
 }
+
+/**
+ * @brief Make a node id one Home Assistant accepts in a topic, in place.
+ *
+ * Home Assistant allows only [a-zA-Z0-9_-] in a discovery node id; anything
+ * else (an accent, a dot, an apostrophe, MQTT's `/`, `#`, `+`) would leave the
+ * device unannounced. A byte in that set is kept, case included; the first
+ * byte of any other character becomes one `_`, and the following bytes of a
+ * UTF-8 character (0x80 to 0xBF) are dropped, so `é` gives one `_`. A valid
+ * node id is left as it is. Never refuses: `###` gives `___`.
+ */
+inline void cleanNodeId(char* id) {
+    if (!id) return;
+    size_t out = 0;
+    for (size_t in = 0; id[in]; ++in) {
+        const unsigned char c = (unsigned char)id[in];
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+            c == '_' || c == '-') {
+            id[out++] = (char)c;
+        } else if (c >= 0x80 && c <= 0xBF) {
+            continue;  // a continuation byte: its character already gave its `_`
+        } else {
+            id[out++] = '_';
+        }
+    }
+    id[out] = '\0';
+}
 } // namespace HA
 
 /**
@@ -113,6 +140,7 @@ public:
         metadata.version = "2.7.2";  // x-release-please-version
         metadata.author = "DomoticsCore";
         metadata.description = "Home Assistant MQTT Discovery integration";
+        HA::cleanNodeId(this->config.nodeId);
         availabilityTopicNamed = (this->config.availabilityTopic[0] != '\0');
         if (this->config.availabilityTopic[0] == '\0') {
             int written = snprintf(this->config.availabilityTopic, HA::MAX_AVAIL_TOPIC,
@@ -605,6 +633,9 @@ public:
         const bool handedBackAsHeld =
             strncmp(cfg.availabilityTopic, config.availabilityTopic, HA::MAX_AVAIL_TOPIC) == 0;
         config = cfg;
+        // A node id stored by an earlier version, or typed in the page, may
+        // hold what Home Assistant refuses in a topic.
+        HA::cleanNodeId(config.nodeId);
         {
             // Back to names still being cleared: their removals would now
             // clear the documents this config is about to send.

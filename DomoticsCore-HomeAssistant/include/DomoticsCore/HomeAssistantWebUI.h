@@ -213,6 +213,10 @@ public:
         // a warning. Comparing after it means an over-long value that truncates to
         // what is already stored counts as unchanged, as it should.
         HA::setField(dest, value.c_str(), maxLen);
+        // The node id is kept as Home Assistant accepts it (setConfig cleans it
+        // too); cleaned here first so a value that cleans to today's counts as
+        // unchanged and retires nothing. The card then shows the value kept.
+        if (field == "node_id") HA::cleanNodeId(dest);
         if (strcmp(currentValue, dest) == 0) {
             // Nothing moved: no setConfig, no persistence write, no republish.
             return "{\"success\":true}";
