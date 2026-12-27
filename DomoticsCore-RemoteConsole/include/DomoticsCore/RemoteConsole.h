@@ -106,6 +106,7 @@ private:
         unsigned long authNotBefore = 0;   // SEC-4: an auth line is held until this
         bool authPending = false;
         String authPendingArgs;
+        bool sendFailed = false;           // #556: a log line did not go out; the client is dropped
     };
     std::map<uint32_t, ClientState> clientState;
     // Per-address failure memory, so a reconnection keeps its wait.
@@ -269,7 +270,7 @@ public:
 
                     DLOG_I(LOG_CONSOLE, "Client connected: #%u", clientId);
 
-                    sendWelcome(clients.back().second);
+                    sendWelcome(st, clients.back().second);
                 }
             }
         }
@@ -298,9 +299,15 @@ public:
             uint32_t cid = it->first;
             HAL::WiFiClient& client = it->second;
             if (!client.connected()) {
+                auto st = clientState.find(cid);
+                const bool sendFailed = st != clientState.end() && st->second.sendFailed;
                 clientState.erase(cid);
 
-                DLOG_I(LOG_CONSOLE, "Client disconnected: #%u", cid);
+                if (sendFailed) {
+                    DLOG_W(LOG_CONSOLE, "Client dropped: #%u took no more lines", cid);
+                } else {
+                    DLOG_I(LOG_CONSOLE, "Client disconnected: #%u", cid);
+                }
                 it = clients.erase(it);
                 erased = true;
             } else {
@@ -422,8 +429,9 @@ public:
             for (auto& peer : clients) {
                 auto& client = peer.second;
                 auto st = clientState.find(peer.first);
-                if (client.connected() && st != clientState.end() && st->second.authenticated) {
-                    client.print(formatted);
+                if (client.connected() && st != clientState.end() && st->second.authenticated &&
+                    !st->second.sendFailed) {
+                    sendLogText(st->second, client, formatted);
                 }
             }
         }
@@ -720,7 +728,27 @@ private:
         client.println("Authentication failed.");
     }
 
-    void sendWelcome(HAL::WiFiClient& client) {
+    /**
+     * @brief Send log text to one client, and drop the client the first time
+     *        the text does not go out whole (#556).
+     *
+     * A board's write to a peer that takes nothing more blocks before it gives
+     * up (ESP32: 10 tries of 1 s, then the core logs "write(): fail on fd …").
+     * Trying again — the next line, or the core's own report of that failure,
+     * drained back into log() — would block again for every line, and the loop
+     * would never come back. So the client is stopped at once, and the pass over
+     * the clients in loop() removes it; until then log() skips it.
+     */
+    bool sendLogText(ClientState& st, HAL::WiFiClient& client, const String& text) {
+        const size_t len = text.length();
+        if (len == 0) return true;
+        if (client.print(text) == len) return true;
+        st.sendFailed = true;
+        client.stop();
+        return false;
+    }
+
+    void sendWelcome(ClientState& st, HAL::WiFiClient& client) {
         client.println("\n========================================");
         client.println("  DomoticsCore Remote Console");
         client.println("========================================");
@@ -735,7 +763,7 @@ private:
             if (!recent.empty()) {
                 client.println("Recent logs:");
                 for (const auto& entry : recent) {
-                    client.print(formatLogEntry(entry));
+                    if (!sendLogText(st, client, formatLogEntry(entry))) return;   // dropped
                 }
                 client.println();
             }
