@@ -48,6 +48,8 @@ public:
         if (optimistic) {
             doc["opt"] = true;
         }
+        // Four topics under one base: written from "~" (#531).
+        useBaseTopic(doc, nodeId.c_str(), discoveryPrefix.c_str());
     }
     
     /**

@@ -406,7 +406,7 @@ void republishEntity(const String& id);  // Republish discovery for a single ent
 - `removeDiscovery()` publishes empty payloads to each entity's config topic, causing HA to remove them.
 - `republishEntity()` publishes discovery for a single entity. Called automatically when an entity is added while MQTT is already connected.
 
-Every message this component sends crosses the EventBus as an `MQTTPublishEvent`, whose payload field holds 699 characters; on ESP8266 the MQTT client's packet buffer is 768 bytes, 7 of them header, the topic included. A discovery document longer than the field is not published — it would be cut mid-JSON, sit retained on the broker and be discarded by Home Assistant at every restart — and the component logs a warning naming the topic and the size, counts it in `discoveryRefused`, and does not announce it as queued. The keys are abbreviated so that ordinary configs stay well under: an alarm control panel with two arm modes, a code and the default device block is 617 characters, where the long spellings put a comparable panel at 774. The device block (name, model, manufacturer, version, configuration URL, area) and the node id, which appears six times, are what make a config long; a panel with all six arm modes, a 32-character node id, a configuration URL and an area is 974 characters and is refused.
+Every message this component sends crosses the EventBus as an `MQTTPublishEvent`, whose payload field holds 699 characters; on ESP8266 the MQTT client's packet buffer is 768 bytes, 7 of them header, the topic included. A discovery document longer than the field is not published — it would be cut mid-JSON, sit retained on the broker and be discarded by Home Assistant at every restart — and the component logs a warning naming the topic and the size, counts it in `discoveryRefused`, and does not announce it as queued. The keys are abbreviated so that ordinary configs stay well under: an alarm control panel with two arm modes, a code and the default device block is 617 characters, where the long spellings put a comparable panel at 774. The device block (name, model, manufacturer, version, configuration URL, area) and the node id are what make a config long. `System` derives the node id from the device name, so a long name is in every generated topic: a document that names its generated base topic (`<prefix>/<component>/<node>/<id>`) twice or more therefore carries it once, as Home Assistant's base topic `"~"`, and writes those topics as `~/state`, `~/set`, `~/attributes` — Home Assistant puts the base back in front of a topic value that starts with `~`. A light names its base four times (`stat_t`, `cmd_t`, `bri_stat_t`, `bri_cmd_t`): on a device named "Living Room Ceiling Light" its document, 664 bytes and refused, now fits the field. A document that names the base once — a sensor, a binary sensor, a button — keeps the full topic, since `"~"` would add 13 bytes and more. A topic set by hand (`stateTopicOverride`, `jsonAttributesTopic`) and the availability topic are always written in full, and `getStateTopic()`, `getCommandTopic()` and `getAttributesTopic()` still return full topics: where the device publishes and listens does not change. A panel with five arm modes, a code that is not required, a 32-character node id, a configuration URL and an area is still refused.
 
 ### Configuration
 
@@ -499,7 +499,7 @@ virtual void buildDiscoveryPayload(JsonDocument& doc, const String& nodeId,
                                    const String& availabilityTopic) const;
 ```
 
-The base implementation adds: `name`, `uniq_id`, `stat_t`, `ic` (if set), `dev_cla` (if set), `dev` (device registry object), and `avty_t` unless `useAvailability` is false; then, only when set, `ent_cat` and `val_tpl`; and `json_attr_t` when set or when attributes were published (`attributesPublished`, the generated attributes topic).
+The base implementation adds: `name`, `uniq_id`, `stat_t`, `ic` (if set), `dev_cla` (if set), `dev` (device registry object), and `avty_t` unless `useAvailability` is false; then, only when set, `ent_cat` and `val_tpl`; and `json_attr_t` when set or when attributes were published (`attributesPublished`, the generated attributes topic). Each entity type ends with `useBaseTopic()`: where the document names the entity's generated base topic twice or more, it adds `"~"` and writes those topics from it (see the document size above).
 
 Every key is written in the short form Home Assistant documents for MQTT discovery and expands on receipt (`stat_t` is `state_topic`, `cmd_t` is `command_topic`, `uniq_id` is `unique_id`, `dev` is `device` with `ids`, `mf`, `mdl`, `sw`, `cu`, `sa`; `pl_` is `payload_`, `_tpl` is `_template`, `avty` is `availability`, `cod_arm_req` is `code_arm_required`, `sup_feat` is `supported_features`). A config crosses the EventBus in a 699-character field and, on ESP8266, PubSubClient's 768-byte packet buffer; the long spellings put an alarm control panel over both. The full list is in Home Assistant's MQTT discovery documentation.
 
@@ -624,6 +624,7 @@ Controllable light with optional brightness.
 - When `supportsBrightness` is true (the scale is Home Assistant's default, 255):
   - `bri_stat_t` (same as state topic)
   - `bri_cmd_t` (same as command topic)
+- `~`: the light's base topic, so its generated topics read `~/state` and `~/set`
   - `bri_val_tpl`: `{{ value_json.brightness }}`
   - `on_cmd_type`: `"brightness"`
 - `optimistic` (only if `true`)
@@ -775,12 +776,13 @@ own.
 
 A code-less panel with two arm modes (`arm_away`, `arm_night`), the default
 device block, a 17-character node id and a 13-character entity id publishes a
-496-character document; the two requirement keys are 40 of those characters,
-against the 699-character field of the section above. The same panel with all six
-arm modes fits as well, at 415 characters on a 9-character node id. Requiring a
-code for everything on that panel, with a 32-character node id, a configuration
-URL and an area, publishes 591 characters; five modes and a code that is not
-required is the shape still over the field, at 713.
+440-character document, its state and command topics written from `"~"`; the
+two requirement keys are 40 of those characters, against the event field of the
+section above. The same panel with all six arm modes fits as well, at 375
+characters on a 9-character node id. Requiring a code for everything on that
+panel, with a 32-character node id, a configuration URL and an area, publishes
+528 characters; five modes and a code that is not required is the shape still
+over the field, at 650.
 
 ### Command Handling
 

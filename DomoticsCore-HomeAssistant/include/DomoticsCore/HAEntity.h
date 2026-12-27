@@ -130,6 +130,58 @@ public:
         addEntityCategory(doc);
         if (!valueTemplate.isEmpty()) doc["val_tpl"] = valueTemplate;
         addAttributesTopic(doc, nodeId.c_str(), discoveryPrefix.c_str());
+        useBaseTopic(doc, nodeId.c_str(), discoveryPrefix.c_str());
+    }
+
+    /**
+     * @brief Write the generated topics from Home Assistant's base topic "~"
+     *        where that makes the document shorter.
+     *
+     * A document naming the entity's generated base topic
+     * (`<prefix>/<component>/<node>/<id>`) twice or more carries it once, as
+     * `"~"`, and writes those topics as `~/state`, `~/set`, `~/attributes`:
+     * Home Assistant puts the base back in front of a topic value starting with
+     * `~`. A document naming it once keeps the full topic, since `"~"` would
+     * only add bytes. A topic set by hand (stateTopicOverride,
+     * jsonAttributesTopic) and the availability topic are always written in
+     * full. Each override calls it last, after its own topics; it can run again
+     * on a document already written this way (after a key was removed, say)
+     * and puts back the full topics when the base no longer pays.
+     */
+    void useBaseTopic(JsonDocument& doc, const char* nodeId, const char* discoveryPrefix) const {
+        char base[HA_TOPIC_BUF_SIZE];
+        const int baseLen = snprintf(base, sizeof(base), "%s/%s/%s/%s",
+                                     discoveryPrefix, component.c_str(), nodeId, id.c_str());
+        if (baseLen <= 0 || (size_t)baseLen >= sizeof(base)) return;  // a cut base is no base
+        JsonObject root = doc.as<JsonObject>();
+        if (root.isNull()) return;
+
+        int uses = 0;
+        for (JsonPair kv : root) {
+            if (!isGeneratedTopicKey(kv.key().c_str())) continue;
+            const char* value = kv.value().as<const char*>();
+            if (!value) continue;
+            if (strncmp(value, "~/", 2) == 0
+                || (strncmp(value, base, baseLen) == 0 && value[baseLen] == '/')) uses++;
+        }
+
+        char full[HA_TOPIC_BUF_SIZE];
+        bool stillUsed = false;  // a "~/" value that could not be written in full
+        for (JsonPair kv : root) {
+            if (!isGeneratedTopicKey(kv.key().c_str())) continue;
+            const char* value = kv.value().as<const char*>();
+            if (!value) continue;
+            if (uses >= 2 && strncmp(value, base, baseLen) == 0 && value[baseLen] == '/') {
+                kv.value().set(String("~") + (value + baseLen));
+            } else if (uses < 2 && strncmp(value, "~/", 2) == 0) {
+                const int n = snprintf(full, sizeof(full), "%s%s", base, value + 1);
+                if (n > 0 && (size_t)n < sizeof(full)) kv.value().set(String(full));
+                else stillUsed = true;
+            }
+        }
+        // Always the last key, so a document reads the same whichever call wrote "~".
+        doc.remove("~");
+        if (uses >= 2 || stillUsed) doc["~"] = (const char*)base;
     }
 
     /**
@@ -172,6 +224,18 @@ protected:
     // Writes the key only where the value differs from what an absent key means.
     static void addUnlessDefault(JsonDocument& doc, const char* key, const String& value, const char* dflt) {
         if (value != dflt) doc[key] = value;
+    }
+
+    // A topic key (`*_t`) whose value this entity generates under its base
+    // topic: never the availability topic, nor a topic set by hand.
+    bool isGeneratedTopicKey(const char* key) const {
+        const size_t n = strlen(key);
+        if (n < 2 || key[n - 2] != '_' || key[n - 1] != 't') return false;
+        if (strcmp(key, "avty_t") == 0) return false;
+        if (!stateTopicOverride.isEmpty()
+            && (strcmp(key, "stat_t") == 0 || strcmp(key, "bri_stat_t") == 0)) return false;
+        if (!jsonAttributesTopic.isEmpty() && strcmp(key, "json_attr_t") == 0) return false;
+        return true;
     }
 
     int buildTopic(char* buf, size_t len, const char* discoveryPrefix, const char* nodeId, const char* suffix) const {

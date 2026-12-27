@@ -43,6 +43,7 @@ public:
         if (optimistic) {
             doc["opt"] = true;
         }
+        useBaseTopic(doc, nodeId.c_str(), discoveryPrefix.c_str());
     }
     
     /**
