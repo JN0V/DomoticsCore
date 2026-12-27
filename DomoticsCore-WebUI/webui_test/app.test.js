@@ -523,10 +523,21 @@ test('under 768 px a card\'s slider shrinks with its card', () => {
     assert.match(body, /min-width:\s*0/, 'a slider cannot shrink on a phone');
 });
 
-test('under 768 px a component\'s badge is whole and its name gives way', () => {
+test('at every width a component\'s badge is whole', () => {
+    // `.field-value` may break anywhere at every width: the badge's rule must
+    // hold at every width too, not only in the phone block.
+    const sel = '.components-card .comp-status .field-value';
+    const everywhere = allRules().filter(r => r.media === null && r.selectors.includes(sel)).map(r => r.body).join(';');
+    assert.match(everywhere, /white-space:\s*nowrap/, 'the Enabled badge is cut over several lines on a desktop or a phone');
+    assert.match(everywhere, /overflow-wrap:\s*normal/, 'the Enabled badge may break anywhere, like any .field-value');
+    for (const { media, selectors, body } of allRules()) {
+        if (media === null || !selectors.includes(sel)) continue;
+        assert.doesNotMatch(body, /white-space:\s*normal|overflow-wrap:\s*anywhere/, `the badge is cut again in @media ${media}`);
+    }
+});
+
+test('under 768 px a component\'s name gives way to its badge and switch', () => {
     const rules = phoneRules();
-    const badge = rules['.components-card .comp-status .field-value'] || '';
-    assert.match(badge, /white-space:\s*nowrap/, 'the Enabled badge is cut over several lines');
     assert.match(rules['.components-card .comp-row'] || '', /grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto\s+auto/,
         'the name keeps its whole width and pushes the badge and the switch out of the card');
     assert.match(rules['.components-card .comp-name'] || '', /overflow-wrap:\s*anywhere/, 'a long name cannot wrap');

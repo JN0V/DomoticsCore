@@ -259,6 +259,9 @@ body {
 .components-card .comp-name { font-weight: 600; }
 .components-card .comp-version { color: var(--text-secondary); font-weight: 400; margin-left: 0.35rem; font-size: 0.9em; }
 .components-card .comp-status { text-align: right; padding-right: 0.75rem; }
+/* The Enabled badge stays whole on one line at every width: `.field-value`
+   may break anywhere, the badge may not. */
+.components-card .comp-status .field-value { white-space: nowrap; overflow-wrap: normal; }
 .components-card .comp-toggle { text-align: right; }
 
 .field-row {
@@ -586,11 +589,10 @@ input:checked + .slider:before {
   .field-row input[type="password"],
   .field-row select,
   .field-row input[type="range"] { min-width: 0; max-width: 60%; }
-  /* A component's row: the badge stays whole on one line and the switch in
+  /* A component's row: the badge (kept whole above) and the switch stay in
      the card; the component's name is the one that wraps. */
   .components-card .comp-row { grid-template-columns: minmax(0, 1fr) auto auto; }
   .components-card .comp-name { min-width: 0; overflow-wrap: anywhere; }
-  .components-card .comp-status .field-value { white-space: nowrap; overflow-wrap: normal; }
   /* The file row shrinks with its card: the file's name is cut short. */
   .file-upload-container,
   .file-name { min-width: 0; }
