@@ -197,6 +197,12 @@ public:
     // After a valid command: whether the component publishes the payload back as state.
     virtual bool echoesCommandAsState() const { return false; }
 
+    // Before the application's publishState() / publishStateJson() publishes (or
+    // holds) a state: an entity with a state field records it here, so the field
+    // reads what was published as well as what was commanded. Empty by default.
+    virtual void recordPublishedState(const String& /*payload*/) {}
+    virtual void recordPublishedState(const JsonDocument& /*doc*/) {}
+
 protected:
     // The payloads are Home Assistant's defaults (HAPayload), so only the topic is stated.
     void addAvailability(JsonDocument& doc, const String& availabilityTopic) const {

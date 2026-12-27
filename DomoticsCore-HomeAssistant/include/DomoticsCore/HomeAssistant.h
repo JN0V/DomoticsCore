@@ -461,6 +461,8 @@ public:
             return;
         }
 
+        // Recorded before the publish, so a state held through an outage counts too.
+        entity->recordPublishedState(state);
         publishOrHold(entity, state, false);
     }
     
@@ -494,6 +496,7 @@ public:
         HAEntity* entity = findEntity(id);
         if (!entity) return;
         
+        entity->recordPublishedState(doc);  // before the publish, as the string form
         String payload;
         serializeJson(doc, payload);
         publishOrHold(entity, payload, false);

@@ -19,8 +19,11 @@ public:
 
     bool supportsBrightness = true;
     bool optimistic = false;
-    bool state = false;        // Current light state (updated by handleCommand)
-    uint8_t brightness = 0;    // Current brightness (updated by handleCommand)
+    // The last state and brightness published by the application
+    // (publishStateJson()) or commanded by Home Assistant (handleCommand()),
+    // whichever came last. A published document lacking a key leaves its field.
+    bool state = false;
+    uint8_t brightness = 0;
     
     void buildDiscoveryPayload(JsonDocument& doc, const String& nodeId,
                               const String& discoveryPrefix,
@@ -89,6 +92,22 @@ public:
         brightness = bri.isNull() ? 255 : (uint8_t)bri.as<int>();
         state = (stateStr == "ON");
         return true;
+    }
+
+    using HAEntity::recordPublishedState;  // the other form stays the default
+    // Read in place from the document publishStateJson() was given, never parsed
+    // again. A key the document lacks, or a value off its scale, leaves the field.
+    void recordPublishedState(const JsonDocument& doc) override {
+        JsonVariantConst st = doc["state"];
+        if (st.is<const char*>()) {
+            const char* s = st.as<const char*>();
+            if (strcmp(s, "ON") == 0) state = true;
+            else if (strcmp(s, "OFF") == 0) state = false;
+        }
+        JsonVariantConst bri = doc["brightness"];
+        if (bri.is<int>() && bri.as<int>() >= 0 && bri.as<int>() <= 255) {
+            brightness = (uint8_t)bri.as<int>();
+        }
     }
 
 private:
