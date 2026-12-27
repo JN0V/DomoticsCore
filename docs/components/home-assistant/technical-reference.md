@@ -581,7 +581,7 @@ Controllable on/off device (relay, socket).
 | `payloadOff` | `String` | `"OFF"` | Payload for the OFF command/state |
 | `optimistic` | `bool` | `false` | If true, HA assumes commands succeed immediately |
 | `autoPublishState` | `bool` | `true` | If true, state is auto-published after command handling |
-| `state` | `bool` | `false` | Current switch state (updated by `handleCommand()`) |
+| `state` | `bool` | `false` | The last state published (`publishState()`, `true` when the payload is `payloadOn`) or commanded (`handleCommand()`) |
 
 ### Discovery Fields Added
 
@@ -614,8 +614,8 @@ Controllable light with optional brightness.
 |----------|------|---------|-------------|
 | `supportsBrightness` | `bool` | `true` | Enable brightness control |
 | `optimistic` | `bool` | `false` | If true, HA assumes commands succeed immediately |
-| `state` | `bool` | `false` | Current light state (updated by `handleCommand()`) |
-| `brightness` | `uint8_t` | `0` | Current brightness 0-255 (updated by `handleCommand()`) |
+| `state` | `bool` | `false` | The last state published (`publishStateJson()`'s `"state"`) or commanded (`handleCommand()`); a document without the key leaves it |
+| `brightness` | `uint8_t` | `0` | The last brightness 0-255 published (`publishStateJson()`'s `"brightness"`) or commanded (`handleCommand()`); a document without the key leaves it |
 
 ### Discovery Fields Added
 

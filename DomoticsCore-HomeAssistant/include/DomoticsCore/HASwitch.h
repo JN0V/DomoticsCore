@@ -23,7 +23,10 @@ public:
     String payloadOff = HAPayload::OFF;
     bool optimistic = false;    // If true, HA assumes state changes immediately
     bool autoPublishState = true;  // If true, auto-publishes state back to HA after command
-    bool state = false;  // Current switch state (updated by handleCommand)
+    // The last state published by the application (publishState()) or commanded
+    // by Home Assistant (handleCommand()), whichever came last: true when that
+    // payload was payloadOn.
+    bool state = false;
     
     void buildDiscoveryPayload(JsonDocument& doc, const String& nodeId,
                               const String& discoveryPrefix,
@@ -57,6 +60,12 @@ public:
     }
 
     bool echoesCommandAsState() const override { return !optimistic && autoPublishState; }
+
+    using HAEntity::recordPublishedState;  // the other form stays the default
+    // A state the application publishes reads as a command's would.
+    void recordPublishedState(const String& payload) override {
+        state = (payload == payloadOn);
+    }
 };
 
 } // namespace HomeAssistant

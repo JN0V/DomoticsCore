@@ -2455,7 +2455,7 @@ one worth a one-line change, and six rows that are not defects.
   twice, which is harmless — same payload, last one wins.
 - **Refs**: BUG-44 (opened it), BUG-43, BUG-61, BUG-41, MEM-2, MEM-3, BUG-29.
 
-### BUG-61 — HomeAssistant: `HASwitch::state` and `HALight::state` describe what Home Assistant commanded, not what the device published [LOW] — **NEW (2026-09-23, by BUG-46's decision memo)**
+### BUG-61 — HomeAssistant: `HASwitch::state` and `HALight::state` describe what Home Assistant commanded, not what the device published [LOW] — **DONE (2026-12-27, #138)**: `publishState()` / `publishStateJson()` record the state on the entity before publishing or holding it
 
 - **Files**: `HASwitch.h:26`, `HALight.h:21-22`, against
   `HomeAssistant.h:340` (`publishState`) and `:383` (`publishStateJson`).
