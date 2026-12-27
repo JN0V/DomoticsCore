@@ -57,7 +57,7 @@ struct HAConfig {
 
 | Field | Max Size | Default | Description |
 |-------|----------|---------|-------------|
-| `nodeId` | 32 chars | `"myDeviceId"` | Used in all MQTT topics and as the device identifier. Must be unique per device. |
+| `nodeId` | 32 chars | `"myDeviceId"` | Used in all MQTT topics and as the device identifier. Must be unique per device. Holds only `A-Z a-z 0-9 _ -`, as Home Assistant requires: the constructor and `setConfig()` replace any other character by one `_` (`Capteur Entrée` → `Capteur_Entr_e`, `tank #2` → `tank__2`), case kept. |
 | `deviceName` | 64 chars | `"My Device"` | Human-readable device name in the HA device registry. |
 | `manufacturer` | 32 chars | `"DomoticsCore"` | Populated from `SystemConfig.manufacturer` when using the System component. |
 | `model` | 32 chars | `"MyDeviceModel"` | Populated from `SystemConfig.model`; auto-detected via `ESP.getChipModel()`. |
