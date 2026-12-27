@@ -6,6 +6,10 @@ Checks that:
   in that component's C++ sources (include/ and src/).
 - Optionally, the root library.json version matches the Git tag vX.Y.Z
   when running in CI on a tag or when --check-tag is requested.
+- A component whose code uses one of the names Core 1.15.0 introduced
+  (dc_eventBus, dc_core, dc_registry and their setters) asks for at least
+  that Core in its library.json. The minimum is read from the constraint,
+  never compared to Core's present version.
 - library.properties carries the root library.json version. Run on the
   Arduino copy (tools/make_arduino_library.py's output: no library.json,
   src/DomoticsCore.h), library.properties is the manifest: its version must
@@ -31,6 +35,15 @@ RULE_TAG = "Constitution XV [root-tag]"
 RULE_ROOT = "Constitution XV [root-vs-components]"
 RULE_PROPS = "Constitution XV [properties-vs-root]"
 RULE_MANIFEST = "Constitution XV [library-json]"
+RULE_CORE_MIN = "Constitution XV [core-minimum]"
+
+# The names Core has only from 1.15.0: a component whose code uses one must
+# ask for that Core at least.
+CORE_NAME = "DomoticsCore-Core"
+RENAMED_SINCE = (1, 15, 0)
+RENAMED_NAMES = re.compile(
+    r"\bdc_(?:eventBus|core|registry|setEventBus|setCore|setRegistry)\b"
+)
 
 
 def parse_args() -> argparse.Namespace:
@@ -200,6 +213,80 @@ def check_component_versions(root: Path, verbose: bool = False) -> Tuple[bool, l
             print(f"[ok] {name}: {json_version}")
 
     return ok, errors
+
+
+def constraint_minimum(constraint: str) -> Tuple[int, int, int]:
+    """The lowest version a PlatformIO/semver constraint accepts.
+
+    Each lower bound (">=X", ">X", "^X", "~X", "=X", "==X" or a bare X,
+    a missing minor or patch read as 0) raises it; a constraint with none
+    ("*", "<2.0.0", empty) accepts any version, 0.0.0.
+    """
+    lowest = (0, 0, 0)
+    for part in re.split(r"[\s,]+", constraint.strip()):
+        m = re.match(r"^(>=|>|\^|~|==|=)?v?(\d+)(?:\.(\d+))?(?:\.(\d+))?", part)
+        if not m:
+            continue
+        bound = (int(m.group(2)), int(m.group(3) or 0), int(m.group(4) or 0))
+        lowest = max(lowest, bound)
+    return lowest
+
+
+def core_constraint(data: dict) -> Optional[str]:
+    """The version constraint a library.json gives DomoticsCore-Core, or None."""
+    deps = data.get("dependencies")
+    if isinstance(deps, dict):
+        value = deps.get(CORE_NAME)
+        return value if isinstance(value, str) else None
+    if isinstance(deps, list):
+        for dep in deps:
+            if isinstance(dep, dict) and dep.get("name") == CORE_NAME:
+                value = dep.get("version")
+                return value if isinstance(value, str) else "*"
+    return None
+
+
+def uses_renamed_names(component_dir: Path) -> bool:
+    for src in iter_source_files(component_dir):
+        try:
+            text = src.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        if RENAMED_NAMES.search(text):
+            return True
+    return False
+
+
+def check_core_minimum(root: Path, errors: list, verbose: bool = False) -> bool:
+    """A component using Core 1.15.0's names asks for Core >=1.15.0 (#551)."""
+    ok = True
+    since = ".".join(str(x) for x in RENAMED_SINCE)
+    for lib_json in sorted(root.glob("DomoticsCore-*/library.json")):
+        if lib_json.parent.name == CORE_NAME:
+            continue
+        data = load_json(lib_json, root, errors)
+        if data is None:
+            # Reported once, as the component check read it first.
+            continue
+        if not uses_renamed_names(lib_json.parent):
+            continue
+        name = data.get("name") or lib_json.parent.name
+        constraint = core_constraint(data)
+        if constraint is None:
+            errors.append(
+                f"{RULE_CORE_MIN}: {name}: its code uses names Core has only from {since}, "
+                f"but library.json has no {CORE_NAME} dependency"
+            )
+            ok = False
+        elif constraint_minimum(constraint) < RENAMED_SINCE:
+            errors.append(
+                f"{RULE_CORE_MIN}: {name}: its code uses names Core has only from {since}, "
+                f"but library.json accepts {CORE_NAME} {constraint}"
+            )
+            ok = False
+        elif verbose:
+            print(f"[ok] {name}: {CORE_NAME} {constraint}")
+    return ok
 
 
 def extract_tag_from_env_or_arg(args: argparse.Namespace) -> Optional[str]:
@@ -406,6 +493,7 @@ def main() -> None:
         ok_tag = check_copy_against_tag(root, args, errors)
     else:
         ok_components, errors = check_component_versions(root, verbose=args.verbose)
+        ok_components = check_core_minimum(root, errors, verbose=args.verbose) and ok_components
         ok_tag = check_root_against_tag(root, args, errors)
         ok_root_vs_components = check_root_vs_components(root, errors)
     ok_properties = check_properties_vs_root(root, errors)
