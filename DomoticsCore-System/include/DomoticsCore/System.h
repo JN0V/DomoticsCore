@@ -441,6 +441,7 @@ private:
 #if __has_include(<DomoticsCore/OTA.h>)
         if (!config.enableOTA) return;
         Components::OTAConfig otaConfig;
+        otaConfig.firmwareVersion = config.firmwareVersion;  // a manifest is compared with it (#524)
         core.addComponent(std::make_unique<Components::OTAComponent>(otaConfig));
         DLOG_I(LOG_SYSTEM, "✓ OTA component added");
 #else
