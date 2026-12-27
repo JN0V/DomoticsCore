@@ -1,7 +1,7 @@
 <!-- workline
 sources: [DomoticsCore-HomeAssistant/include/DomoticsCore/HAAlarmControlPanel.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HABinarySensor.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HAButton.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HAEntity.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HAEvents.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HALight.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HASensor.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HASwitch.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HomeAssistant.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HomeAssistantWebUI.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT.h]
 checked: 113a4ce
-judged: 84e19c0
+judged: 8a7fe02
 weighed: 2c2919c69c5d
 -->
 # DomoticsCore-HomeAssistant -- Technical Reference
@@ -1029,10 +1029,11 @@ Topic: `homeassistant/switch/esp32-demo/relay/config`
 {
   "name": "Relay",
   "uniq_id": "esp32-demo_relay",
-  "stat_t": "homeassistant/switch/esp32-demo/relay/state",
-  "cmd_t": "homeassistant/switch/esp32-demo/relay/set",
+  "stat_t": "~/state",
+  "cmd_t": "~/set",
   "dev": { "..." : "..." },
-  "avty_t": "ESP32-0000a1b2c3d4/status"
+  "avty_t": "ESP32-0000a1b2c3d4/status",
+  "~": "homeassistant/switch/esp32-demo/relay"
 }
 ```
 
@@ -1044,15 +1045,16 @@ Topic: `homeassistant/light/esp32-demo/led/config`
 {
   "name": "LED Strip",
   "uniq_id": "esp32-demo_led",
-  "stat_t": "homeassistant/light/esp32-demo/led/state",
-  "cmd_t": "homeassistant/light/esp32-demo/led/set",
+  "stat_t": "~/state",
+  "cmd_t": "~/set",
   "stat_val_tpl": "{{ value_json.state }}",
-  "bri_stat_t": "homeassistant/light/esp32-demo/led/state",
-  "bri_cmd_t": "homeassistant/light/esp32-demo/led/set",
+  "bri_stat_t": "~/state",
+  "bri_cmd_t": "~/set",
   "bri_val_tpl": "{{ value_json.brightness }}",
   "on_cmd_type": "brightness",
   "dev": { "..." : "..." },
-  "avty_t": "ESP32-0000a1b2c3d4/status"
+  "avty_t": "ESP32-0000a1b2c3d4/status",
+  "~": "homeassistant/light/esp32-demo/led"
 }
 ```
 
@@ -1081,8 +1083,8 @@ Topic: `homeassistant/alarm_control_panel/esp32-demo/alarm/config`
 {
   "name": "Home Alarm",
   "uniq_id": "esp32-demo_alarm",
-  "stat_t": "homeassistant/alarm_control_panel/esp32-demo/alarm/state",
-  "cmd_t": "homeassistant/alarm_control_panel/esp32-demo/alarm/set",
+  "stat_t": "~/state",
+  "cmd_t": "~/set",
   "ic": "mdi:shield-home",
   "code": "1234",
   "cod_arm_req": false,
@@ -1090,7 +1092,8 @@ Topic: `homeassistant/alarm_control_panel/esp32-demo/alarm/config`
   "cmd_tpl": "{{ action }}{% if code %} {{ code }}{% endif %}",
   "sup_feat": ["arm_home", "arm_away", "trigger"],
   "dev": { "..." : "..." },
-  "avty_t": "ESP32-0000a1b2c3d4/status"
+  "avty_t": "ESP32-0000a1b2c3d4/status",
+  "~": "homeassistant/alarm_control_panel/esp32-demo/alarm"
 }
 ```
 
