@@ -21,6 +21,9 @@ public:
 
     String payloadOn = HAPayload::ON;
     String payloadOff = HAPayload::OFF;
+
+    // publishState(id, bool) sends these, so true or false reads as declared.
+    String boolStatePayload(bool on) const override { return on ? payloadOn : payloadOff; }
     bool optimistic = false;    // If true, HA assumes state changes immediately
     bool autoPublishState = true;  // If true, auto-publishes state back to HA after command
     // The last state published by the application (publishState()) or commanded

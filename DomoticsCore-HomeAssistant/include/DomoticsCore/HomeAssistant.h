@@ -475,9 +475,17 @@ public:
     
     /**
      * @brief Publish entity state (boolean)
+     *
+     * Sends the entity's own payloadOn / payloadOff (switch, binary sensor),
+     * else HAPayload::ON / OFF.
      */
     void publishState(const String& id, bool state) {
-        publishState(id, String(state ? HAPayload::ON : HAPayload::OFF));
+        HAEntity* entity = findEntity(id);
+        if (!entity) {
+            DLOG_W(LOG_HA, "Entity not found: %s", id.c_str());
+            return;
+        }
+        publishState(id, entity->boolStatePayload(state));
     }
 
     /**

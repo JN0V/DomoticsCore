@@ -262,7 +262,7 @@ Publishes a numeric value with 2 decimal places (e.g., `"22.50"`).
 void publishState(const String& id, bool state);
 ```
 
-Publishes `"ON"` or `"OFF"`.
+Publishes the entity's `payloadOn` or `payloadOff` (`HASwitch`, `HABinarySensor`), so a relay that declares `1` and `0` gets `1` or `0`, and a switch's `state` follows; any other entity, or one left at the defaults, gets `"ON"` or `"OFF"`. Held through an outage like the string form. The string form publishes its text as it is, never mapped.
 
 #### publishState (const char*)
 
