@@ -188,6 +188,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   destroyed.
 - The WiFi fallback paths that persist `autoConnect = false` no longer save
   the default timing over the configured one.
+- `WebUIOnly` example: the `WebUI available at:` line now gives the address
+  the router gave when the device is on the home network, and the access
+  point's address only when it runs its own access point. It always printed
+  `http://192.168.4.1` before.
 
 ### Changed
 
