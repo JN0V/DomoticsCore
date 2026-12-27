@@ -203,6 +203,10 @@ public:
     virtual void recordPublishedState(const String& /*payload*/) {}
     virtual void recordPublishedState(const JsonDocument& /*doc*/) {}
 
+    // What publishState(id, bool) sends: the entity's own on/off payloads where
+    // it declares them (HASwitch, HABinarySensor), else HAPayload::ON / OFF.
+    virtual String boolStatePayload(bool on) const { return on ? HAPayload::ON : HAPayload::OFF; }
+
 protected:
     // The payloads are Home Assistant's defaults (HAPayload), so only the topic is stated.
     void addAvailability(JsonDocument& doc, const String& availabilityTopic) const {

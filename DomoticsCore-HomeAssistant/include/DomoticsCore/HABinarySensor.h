@@ -22,6 +22,9 @@ public:
     
     String payloadOn = HAPayload::ON;
     String payloadOff = HAPayload::OFF;
+
+    // publishState(id, bool) sends these, so true or false reads as declared.
+    String boolStatePayload(bool on) const override { return on ? payloadOn : payloadOff; }
     
     void buildDiscoveryPayload(JsonDocument& doc, const String& nodeId,
                               const String& discoveryPrefix,
