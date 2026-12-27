@@ -245,7 +245,10 @@ void setup() {
     }
 
     DLOG_I(LOG_APP, "=== Setup Complete ===");
-    DLOG_I(LOG_APP, "WebUI available at: http://192.168.4.1");
+    // The address the WebUI answers on: the router's when on the home
+    // network, else the access point's, as the "IP:" or "AP IP:" line above
+    String webUIAddress = staConnected ? HAL::WiFiHAL::getLocalIP() : HAL::WiFiHAL::getAPIP();
+    DLOG_I(LOG_APP, "WebUI available at: http://%s", webUIAddress.c_str());
 }
 
 void loop() {
