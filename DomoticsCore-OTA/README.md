@@ -56,6 +56,7 @@ if (webui && ota) {
 OTAConfig cfg;
 cfg.updateUrl = "https://firmware-server.com/latest.bin";
 cfg.manifestUrl = "https://firmware-server.com/manifest.json"; // Optional
+cfg.firmwareVersion = "1.0.0"; // Your firmware's version: a manifest's "version" is compared with it
 cfg.checkIntervalMs = 3600000; // Check every hour (0 = disabled)
 cfg.autoReboot = true; // Reboot after successful update
 cfg.allowDowngrades = false; // Prevent version downgrades
@@ -174,6 +175,17 @@ Optional JSON manifest for version checking:
   "signature": "..."
 }
 ```
+
+The manifest's `version` is compared with `OTAConfig::firmwareVersion`, the
+version your sketch gives for the firmware it runs (a leading `v` or `V` on
+either side is skipped). A periodic check installs the manifest's firmware only
+when its version is newer, or older with `allowDowngrades` on; the same version
+installs nothing (`"No update needed"`). With `firmwareVersion` left empty, a
+manifest that carries a version is refused: nothing is downloaded and the status
+says `"Firmware version not set"`. A forced check ("Check for Updates" on the
+page, `POST /api/ota/check`, `triggerImmediateCheck(true)`) installs the
+manifest's firmware whatever the versions. A sketch built on `System` needs
+nothing more: `SystemConfig::firmwareVersion` is passed to the OTA component.
 
 ## Architecture
 

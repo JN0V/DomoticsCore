@@ -68,6 +68,8 @@ Optional JSON manifest returned by the `manifestUrl` endpoint:
 }
 ```
 
+The manifest's `version` is compared with `OTAConfig::firmwareVersion`, the version of the running firmware; left empty, a periodic check refuses the manifest with `"Firmware version not set"`. See the [Technical Reference](technical-reference.md#1-manifest-based-update).
+
 ## Source Tree
 
 ```

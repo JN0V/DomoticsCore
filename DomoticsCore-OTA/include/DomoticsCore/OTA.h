@@ -21,6 +21,7 @@ namespace Components {
 struct OTAConfig {
     String updateUrl = "";              //!< Direct firmware URL
     String manifestUrl = "";            //!< Optional manifest endpoint providing metadata
+    String firmwareVersion = "";        //!< Version of the running firmware, compared with a manifest's "version" (empty: a manifest's version refuses the check)
     uint32_t checkIntervalMs = 3600000; //!< Automatic periodic check interval (0 = disabled)
     bool allowDowngrades = false;       //!< Permit installing lower semantic versions
     bool autoReboot = true;             //!< Reboot immediately after a successful update

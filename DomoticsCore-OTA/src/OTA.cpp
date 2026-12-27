@@ -613,6 +613,18 @@ bool OTAComponent::performCheck(bool force) {
             scheduleNextCheck();
             return false;
         }
+        // #524: a manifest's version is compared with the running firmware's
+        // (OTAConfig::firmwareVersion), never with this library's release.
+        // With none given there is nothing to compare with: refuse rather
+        // than guess, since a guess installs the same firmware every hour.
+        // A forced check still installs, as the page's button always did.
+        if (!force && !manifest.version.isEmpty() && config.firmwareVersion.isEmpty()) {
+            DLOG_W(LOG_OTA, "Manifest version %s ignored: OTAConfig::firmwareVersion not set",
+                   manifest.version.c_str());
+            transition(State::Idle, "Firmware version not set");
+            scheduleNextCheck();
+            return false;
+        }
         if (!force && !manifest.version.isEmpty() && !isNewerVersion(manifest.version) && !config.allowDowngrades) {
             lastResult = "Firmware already up to date";
             transition(State::Idle, "No update needed");
@@ -971,7 +983,10 @@ bool OTAComponent::isNewerVersion(const String& candidate) const {
         int minor = 0;
         int patch = 0;
 
-        Version(const String& v) {
+        Version(const String& raw) {
+            String v = raw;
+            v.trim();
+            if (v.length() > 0 && (v.charAt(0) == 'v' || v.charAt(0) == 'V')) v = v.substring(1);
             int pos1 = v.indexOf('.');
             int pos2 = pos1 >= 0 ? v.indexOf('.', pos1 + 1) : -1;
 
@@ -985,7 +1000,7 @@ bool OTAComponent::isNewerVersion(const String& candidate) const {
         }
     };
 
-    Version current(metadata.version);
+    Version current(config.firmwareVersion);
     Version cand(candidate);
 
     if (cand.major > current.major) return true;

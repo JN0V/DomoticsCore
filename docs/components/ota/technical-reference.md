@@ -40,6 +40,7 @@ Defined in `DomoticsCore/OTA.h` within `DomoticsCore::Components`.
 |-------|------|---------|-------------|
 | `updateUrl` | `String` | `""` | Direct firmware binary URL. Used when no manifest is configured. |
 | `manifestUrl` | `String` | `""` | Optional JSON manifest endpoint providing version, URL, SHA-256, and signature. |
+| `firmwareVersion` | `String` | `""` | Version of the running firmware, the one a manifest's `version` is compared with (a leading `v` or `V` skipped on either side). Left empty, a periodic check of a manifest carrying a version downloads nothing and reports `"Firmware version not set"`. The System composition fills it from `SystemConfig::firmwareVersion`. |
 | `checkIntervalMs` | `uint32_t` | `3600000` | Automatic periodic check interval in milliseconds. Set to `0` to disable periodic checks. Counted from `begin()`, and from the `setConfig()` that changes it. |
 | `allowDowngrades` | `bool` | `false` | When `true`, permit installing firmware with a lower semantic version. |
 | `autoReboot` | `bool` | `true` | When `true`, reboot automatically 2 seconds after a successful update. |
@@ -197,7 +198,7 @@ When `manifestUrl` is configured, the component fetches JSON from that endpoint:
 }
 ```
 
-The internal `ManifestInfo` struct captures `version`, `url`, `sha256`, `signature`, and a `valid` flag. If the manifest version is not newer than the current `metadata.version` (and `allowDowngrades` is `false` and the check is not forced), the component returns to `Idle` with `"No update needed"`.
+The internal `ManifestInfo` struct captures `version`, `url`, `sha256`, `signature`, and a `valid` flag. The manifest's version is compared with `OTAConfig::firmwareVersion`, the version the sketch gives for the running firmware, never with the component's `metadata.version` (the library's own release, shown on the Components page). If the manifest version is not newer than `firmwareVersion` (and `allowDowngrades` is `false` and the check is not forced), the component returns to `Idle` with `"No update needed"`. If the manifest carries a version, the check is not forced and `firmwareVersion` is empty, the component downloads nothing and returns to `Idle` with `"Firmware version not set"`.
 
 ### 2. Direct URL Update
 
@@ -314,7 +315,7 @@ The component uses semantic versioning (`major.minor.patch`) for update decision
 
 ### `isNewerVersion(candidate)`
 
-Compares the `candidate` version string against `metadata.version` using numeric major/minor/patch comparison. Returns `true` only if the candidate is strictly newer.
+Compares the `candidate` version string against `OTAConfig::firmwareVersion` using numeric major/minor/patch comparison, after skipping one leading `v` or `V` on either side. Returns `true` only if the candidate is strictly newer.
 
 ### Downgrade Prevention
 
@@ -591,7 +592,7 @@ These private methods of `OTAComponent` are documented for maintainers and AI ag
 | `installFromUrl` | `bool installFromUrl(const String& url, const String& expectedSha256, bool allowDowngrade)` | Downloads firmware via `downloader` callback, writes chunks through HAL, computes SHA-256, calls `finalizeUpdateOperation`. |
 | `finalizeUpdateOperation` | `bool finalizeUpdateOperation(const String& source, bool autoRebootPending, const char* awaitingRebootResult = nullptr)` | Sets progress to 100%, emits `EVENT_COMPLETED` (sticky), transitions to `RebootPending` or `Idle`. |
 | `verifySha256` | `bool verifySha256(const uint8_t* digest, const String& expectedHex)` | Compares computed digest against expected hex (case-insensitive, strips spaces and colons). |
-| `isNewerVersion` | `bool isNewerVersion(const String& candidate) const` | Semantic version comparison (major.minor.patch) against `metadata.version`. |
+| `isNewerVersion` | `bool isNewerVersion(const String& candidate) const` | Semantic version comparison (major.minor.patch) against `OTAConfig::firmwareVersion`. |
 | `publishStatusEvent` | `void publishStatusEvent(const char* topic, fn, bool sticky)` | Builds JSON payload via callback, auto-injects `state`, `progress`, `lastResult`, and emits the bytes via EventBus. A payload under 192 bytes is serialized on the stack; a longer one takes one reserved heap buffer. |
 
 ---
