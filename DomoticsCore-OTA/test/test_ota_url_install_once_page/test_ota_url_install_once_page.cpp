@@ -50,6 +50,7 @@ struct Harness {
         OTAConfig config;
         if (withManifest) {
             config.manifestUrl = "http://example.invalid/manifest.json";
+            config.firmwareVersion = "1.0.0";  // #524: a manifest is compared with it
         } else {
             config.updateUrl = UPDATE_URL;
         }
