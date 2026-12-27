@@ -57,7 +57,10 @@ Add to your `platformio.ini`:
 
 ```ini
 [env:esp32dev]
-platform = espressif32@7.1.3
+platform = espressif32@8.0.0
+; espressif32 8.0.0 adds -DCORE_DEBUG_LEVEL=0 after the level you set in
+; build_flags: without this line, every log line is compiled out.
+build_unflags = -DCORE_DEBUG_LEVEL=0
 board = esp32dev
 framework = arduino
 ; Two 1.9 MB app slots instead of 1.25 MB: an image with the WebUI
@@ -75,7 +78,10 @@ Add to your `platformio.ini`:
 
 ```ini
 [env:esp32dev]
-platform = espressif32@7.1.3
+platform = espressif32@8.0.0
+; espressif32 8.0.0 adds -DCORE_DEBUG_LEVEL=0 after the level you set in
+; build_flags: without this line, every log line is compiled out.
+build_unflags = -DCORE_DEBUG_LEVEL=0
 board = esp32dev
 framework = arduino
 ; Two 1.9 MB app slots instead of 1.25 MB: an image with the WebUI
@@ -103,6 +109,24 @@ it only through a flash over USB:
 - Its next flash over USB writes the new table: the filesystem moves and
   shrinks to 128 KB, and the files on it are lost. The settings, kept in NVS,
   stay.
+
+**ESP32 platform: `espressif32@8.0.0`** (Arduino core 3, ESP-IDF 5). The
+7.1.3 line (Arduino core 2.0.17, ESP-IDF 4.4) has had no security fixes since July
+2024. Two things to know when you move to 8.0.0:
+
+- **Keep the logs.** 8.0.0's build script adds `-DCORE_DEBUG_LEVEL=0` after
+  the level your `build_flags` set, so every log line is compiled out. Add
+  `-DCORE_DEBUG_LEVEL=0` to `build_unflags` in each ESP32 environment, beside
+  what is already there (`build_unflags = -std=gnu++11 -DCORE_DEBUG_LEVEL=0`).
+  A line in `[env]` only is lost where an environment sets its own
+  `build_unflags`. The sign it is missing: the build warns
+  `"CORE_DEBUG_LEVEL" redefined`.
+- **Refresh a framework package installed before 2026-11-14.** The registry
+  rebuilt the 8.0.0 Arduino framework package on 2026-11-14 with `-Os`; a copy
+  installed earlier is kept and builds larger images (FullStack may no longer
+  fit its slot). Delete `packages/framework-arduinoespressif32` from your
+  PlatformIO folder (`~/.platformio`, or `%USERPROFILE%\.platformio` on
+  Windows); the next build installs the current one.
 
 Installing only some components, or a local checkout: see [Installing from a checkout](docs/readme/installation.md).
 
