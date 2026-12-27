@@ -43,6 +43,17 @@ static String lastConfigSince(const PublishLog& log, size_t from, const char* to
     return last;
 }
 
+// json_attr_t as Home Assistant reads it: a leading "~" is the document's
+// base topic (#531). "" when the key is missing.
+static String attributesTopicOf(const String& document) {
+    JsonDocument doc;
+    if (deserializeJson(doc, document)) return String("<not json>");
+    if (!doc["json_attr_t"].is<const char*>()) return String("");
+    String topic = doc["json_attr_t"].as<String>();
+    if (topic.startsWith("~") && doc["~"].is<const char*>()) topic = doc["~"].as<String>() + topic.substring(1);
+    return topic;
+}
+
 static const char* TEMP_CONFIG = "homeassistant/sensor/test_node/temp/config";
 static const char* HUM_CONFIG = "homeassistant/sensor/test_node/hum/config";
 static const char* TEMP_ATTRS = "homeassistant/sensor/test_node/temp/attributes";
@@ -116,8 +127,7 @@ void test_attributes_of_one_entity_leave_the_others_alone() {
     TEST_ASSERT_EQUAL_INT(1, configsSince(log, pass, HUM_CONFIG));
     TEST_ASSERT_TRUE(lastConfigSince(log, pass, HUM_CONFIG).indexOf("json_attr_t") < 0);
     // The steps of the issue: the document of "temp" names where they went.
-    TEST_ASSERT_TRUE(lastConfigSince(log, pass, TEMP_CONFIG).indexOf(
-        String("\"json_attr_t\":\"") + TEMP_ATTRS + "\"") >= 0);
+    TEST_ASSERT_EQUAL_STRING(TEMP_ATTRS, attributesTopicOf(lastConfigSince(log, pass, TEMP_CONFIG)).c_str());
     core.shutdown();
 }
 
@@ -170,28 +180,30 @@ void test_a_pass_under_way_announces_the_topic_once() {
     pump(core);
 
     TEST_ASSERT_EQUAL_INT(1, configsSince(log, 0, TEMP_CONFIG));
-    TEST_ASSERT_TRUE(lastConfigSince(log, 0, TEMP_CONFIG).indexOf(
-        String("\"json_attr_t\":\"") + TEMP_ATTRS + "\"") >= 0);
+    TEST_ASSERT_EQUAL_STRING(TEMP_ATTRS, attributesTopicOf(lastConfigSince(log, 0, TEMP_CONFIG)).c_str());
     core.shutdown();
 }
 
 
 // A document the generated attributes topic alone takes over the event field
-// is still sent, without that topic, rather than refused whole: a light under
-// a 22-character node id is near the field already, and a refused document
-// would leave the light out of Home Assistant after the next removal.
+// is still sent, without that topic, rather than refused whole: a light with
+// long names is near the field already, and a refused document would leave
+// the light out of Home Assistant after the next removal. Its topics are
+// written from "~" (#531), so the names that bring it near the field are the
+// device's and the light's, each as long as the device registry takes.
 void test_a_document_over_the_field_with_the_topic_is_sent_without_it() {
     PublishLog log;
     Core core;
     HAConfig config;
     HA::setField(config.nodeId, "node_id_of_22_chars_ab", sizeof(config.nodeId));
-    HA::setField(config.deviceName, "Device", sizeof(config.deviceName));
-    HA::setField(config.manufacturer, "Mfg", sizeof(config.manufacturer));
-    HA::setField(config.model, "Model", sizeof(config.model));
+    HA::setField(config.deviceName, "Device in the far corner of the workshop, under the second shelf",
+                 sizeof(config.deviceName));
+    HA::setField(config.manufacturer, "Manufacturer of thirty-two chars", sizeof(config.manufacturer));
+    HA::setField(config.model, "Model name of thirty-two chars..", sizeof(config.model));
     HA::setField(config.swVersion, "2.14.1", sizeof(config.swVersion));
     auto owned = std::make_unique<HomeAssistantComponent>(config);
     HomeAssistantComponent* ha = owned.get();
-    owned->addLight("lamp", "Lamp");
+    owned->addLight("lamp", "Lamp beside the reading chair in the corner of the living room");
     core.addComponent(std::move(owned));
     core.begin();
     recordPublishes(core, log);
@@ -202,8 +214,7 @@ void test_a_document_over_the_field_with_the_topic_is_sent_without_it() {
     const String before = lastConfigSince(log, 0, config_t);
     TEST_ASSERT_TRUE_MESSAGE(before.length() > 0, "setup: the light was not announced");
     // The generated topic and its key add this much to the document.
-    const size_t added = strlen(",\"json_attr_t\":\"\"")
-        + strlen("homeassistant/light/node_id_of_22_chars_ab/lamp/attributes");
+    const size_t added = strlen(",\"json_attr_t\":\"~/attributes\"");
     TEST_ASSERT_TRUE_MESSAGE(before.length() < MQTT_EVENT_PAYLOAD_SIZE
                              && before.length() + added >= MQTT_EVENT_PAYLOAD_SIZE,
                              "setup: the topic no longer takes this document over the field");
@@ -271,8 +282,8 @@ void test_first_attributes_of_many_entities_in_one_turn_all_leave() {
             (String("attributes lost for s") + i).c_str());
         TEST_ASSERT_EQUAL_INT_MESSAGE(1, countSince(log, mark, base + "/config"),
             (String("document not sent again once for s") + i).c_str());
-        TEST_ASSERT_TRUE_MESSAGE(lastConfigSince(log, mark, (base + "/config").c_str()).indexOf(
-            String("\"json_attr_t\":\"") + attrsTopic + "\"") >= 0,
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(attrsTopic.c_str(),
+            attributesTopicOf(lastConfigSince(log, mark, (base + "/config").c_str())).c_str(),
             (String("document does not name the topic for s") + i).c_str());
     }
     core.shutdown();

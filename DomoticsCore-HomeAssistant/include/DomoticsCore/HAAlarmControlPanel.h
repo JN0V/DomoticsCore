@@ -120,6 +120,8 @@ public:
         // absent key, spending the discovery field to state what it already knows.
         // The constants above are the agreement, and a native test holds them to it.
 
+        useBaseTopic(doc, nodeId.c_str(), discoveryPrefix.c_str());
+
         // Every feature is Home Assistant's default for an absent list.
         if ((static_cast<uint8_t>(supportedFeatures) & static_cast<uint8_t>(kAllAlarmFeatures)) ==
             static_cast<uint8_t>(kAllAlarmFeatures)) return;

@@ -36,6 +36,8 @@ public:
         getCommandTopic(buf, sizeof(buf), nodeId.c_str(), discoveryPrefix.c_str());
         doc["cmd_t"] = buf;
         addUnlessDefault(doc, "pl_prs", payloadPress, HAPayload::PRESS);
+        // The state topic is gone: "~" stays only if the attributes topic still pays for it.
+        useBaseTopic(doc, nodeId.c_str(), discoveryPrefix.c_str());
     }
     
     /**

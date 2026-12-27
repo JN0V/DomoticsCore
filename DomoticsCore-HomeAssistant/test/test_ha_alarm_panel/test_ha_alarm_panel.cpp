@@ -68,10 +68,11 @@ void test_alarm_panel_discovery_payload() {
 
     panel.buildDiscoveryPayload(doc, "node1", "homeassistant", device, "homeassistant/node1/availability");
 
-    TEST_ASSERT_EQUAL_STRING("homeassistant/alarm_control_panel/node1/alarm/set",
-                             doc["cmd_t"].as<String>().c_str());
-    TEST_ASSERT_EQUAL_STRING("homeassistant/alarm_control_panel/node1/alarm/state",
-                             doc["stat_t"].as<String>().c_str());
+    // Two topics under one base: written from "~" (#531).
+    TEST_ASSERT_EQUAL_STRING("homeassistant/alarm_control_panel/node1/alarm",
+                             doc["~"].as<String>().c_str());
+    TEST_ASSERT_EQUAL_STRING("~/set", doc["cmd_t"].as<String>().c_str());
+    TEST_ASSERT_EQUAL_STRING("~/state", doc["stat_t"].as<String>().c_str());
     TEST_ASSERT_EQUAL_STRING("1234", doc["code"].as<String>().c_str());
     TEST_ASSERT_TRUE(doc["cod_dis_req"].isNull());   // true is Home Assistant's default
     TEST_ASSERT_FALSE(doc["cod_arm_req"].as<bool>());
@@ -386,7 +387,7 @@ void test_alarm_panel_add_method() {
         });
 
     simulateMqttConnect(core);
-    TEST_ASSERT_EQUAL_MESSAGE(463, published.length(), "the abbreviated panel config reaches the bus whole");
+    TEST_ASSERT_EQUAL_MESSAGE(423, published.length(), "the abbreviated panel config reaches the bus whole");
     TEST_ASSERT_EQUAL_STRING("", warn);
     TEST_ASSERT_EQUAL_UINT32(0, haPtr->getStatistics().discoveryRefused);
     LoggerCallbacks::removeCallback(cb);
@@ -434,7 +435,7 @@ void test_alarm_panel_over_the_event_field_is_refused_and_counted() {
 
     simulateMqttConnect(core);
     TEST_ASSERT_FALSE_MESSAGE(discoveryPublished, "BUG-38: a document over the event field must be refused, not cut");
-    TEST_ASSERT_EQUAL_STRING("Payload for 'homeassistant/alarm_control_panel/abcdefghijklmnopqrstuvwxyz012345/alarm/config' is 713 bytes, over the 639-byte event field: not published", warn);
+    TEST_ASSERT_EQUAL_STRING("Payload for 'homeassistant/alarm_control_panel/abcdefghijklmnopqrstuvwxyz012345/alarm/config' is 650 bytes, over the 639-byte event field: not published", warn);
     TEST_ASSERT_EQUAL_UINT32(1, haPtr->getStatistics().discoveryRefused);
     TEST_ASSERT_EQUAL_INT_MESSAGE(0, queuedInfo, "a refused config must not be announced as queued");
     LoggerCallbacks::removeCallback(cb);
@@ -466,7 +467,7 @@ void test_a_panel_requiring_a_code_for_everything_now_fits() {
         });
     simulateMqttConnect(core);
 
-    TEST_ASSERT_EQUAL_UINT32(591, (uint32_t)length);
+    TEST_ASSERT_EQUAL_UINT32(528, (uint32_t)length);
     TEST_ASSERT_EQUAL_UINT32(0, haPtr->getStatistics().discoveryRefused);
     core.shutdown();
 }
@@ -611,8 +612,8 @@ void test_a_panel_with_no_code_says_no_code_is_required() {
 
     // The document this panel publishes against the event field it crosses.
     // The margin is the figure worth pinning, not the fact that it fits: the two
-    // requirements cost 40 of the 699 characters, and 203 are left.
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(496, published.length(),
+    // requirements cost 40 of the 699 characters, and 259 are left.
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(440, published.length(),
         "a two-mode code-less panel's document, against a 699-character field");
 
     core.shutdown();
@@ -717,7 +718,7 @@ void test_a_code_less_panel_with_every_arm_mode_now_fits_the_field() {
         });
     simulateMqttConnect(core);
 
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(415, (uint32_t)length,
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(375, (uint32_t)length,
         "the document moved: re-derive the figures the reference states");
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(0, haPtr->getStatistics().discoveryRefused,
         "this shape is over the field again");

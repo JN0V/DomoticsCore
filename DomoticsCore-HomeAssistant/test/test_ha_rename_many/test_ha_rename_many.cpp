@@ -255,7 +255,8 @@ void test_no_ghost_is_left_after_a_rename(void) {
 //   no loop between them;
 // - the announcements reach the broker, each naming its own attributes topic:
 //   per sensor, the document the broker keeps holds
-//   "json_attr_t":"homeassistant/sensor/attr_node/sN/attributes";
+//   "json_attr_t":"~/attributes" under "~":"homeassistant/sensor/attr_node/sN"
+//   (its state and attributes topics written from the base topic, #531);
 // - with no reconnection: the MQTT session was opened once and never lost.
 // Cheapest wrong change: announcing only the first ones fails on the first
 // sN; reopening the session to flush its queue fails the connection count.
@@ -276,9 +277,10 @@ void test_twenty_sensors_report_their_first_attributes_together(void) {
         const std::string topic = configTopic("attr_node", i);
         auto it = g_retained.find(topic);
         const std::string doc = it == g_retained.end() ? std::string() : it->second;
-        const std::string named = std::string("\"json_attr_t\":\"homeassistant/sensor/attr_node/s") +
-                                  std::to_string(i) + "/attributes\"";
-        TEST_ASSERT_TRUE_MESSAGE(doc.find(named) != std::string::npos,
+        const std::string base = std::string("\"~\":\"homeassistant/sensor/attr_node/s") +
+                                 std::to_string(i) + "\"";
+        TEST_ASSERT_TRUE_MESSAGE(doc.find("\"json_attr_t\":\"~/attributes\"") != std::string::npos
+                                 && doc.find(base) != std::string::npos,
             (std::string("the document of s") + std::to_string(i) +
              " at the broker does not name its attributes: " + doc).c_str());
     }

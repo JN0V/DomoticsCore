@@ -70,7 +70,10 @@ static String attributesTopicOf(const String& document) {
     JsonDocument doc;
     if (deserializeJson(doc, document)) return String("<not json>");
     if (!doc["json_attr_t"].is<const char*>()) return String("");
-    return doc["json_attr_t"].as<String>();
+    // As Home Assistant reads it: a leading "~" is the document's base topic (#531).
+    String topic = doc["json_attr_t"].as<String>();
+    if (topic.startsWith("~") && doc["~"].is<const char*>()) topic = doc["~"].as<String>() + topic.substring(1);
+    return topic;
 }
 
 static HomeAssistantComponent* addTempSensor(Core& core, const char* handSetTopic = nullptr) {

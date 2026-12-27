@@ -1149,6 +1149,8 @@ private:
         if (payload.length() >= MQTT_EVENT_PAYLOAD_SIZE && entity->attributesPublished
             && entity->jsonAttributesTopic.isEmpty() && doc["json_attr_t"].is<const char*>()) {
             doc.remove("json_attr_t");
+            // One generated topic fewer: "~" kept only while it still pays.
+            entity->useBaseTopic(doc, config.nodeId, config.discoveryPrefix);
             String without;
             serializeJson(doc, without);
             if (without.length() < MQTT_EVENT_PAYLOAD_SIZE) {
