@@ -9,6 +9,7 @@
 
 #include "DomoticsCore/IComponent.h"
 #include "DomoticsCore/Platform_HAL.h"  // Hardware Abstraction Layer
+#include "DomoticsCore/Uptime.h"        // #547: the uptime past the 32-bit wrap
 #include <cmath>  // For fabsf
 
 namespace DomoticsCore {
@@ -312,7 +313,7 @@ private:
         metrics.freeSketchSpace = HAL::Platform::getFreeSketchSpace();
         metrics.chipModel = HAL::Platform::getChipModel();
         metrics.chipRevision = HAL::Platform::getChipRevision();
-        metrics.uptime = HAL::Platform::getMillis() / 1000;
+        metrics.uptime = Uptime::seconds();
         
         metrics.valid = true;
     }

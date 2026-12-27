@@ -11,6 +11,7 @@
 #include <DomoticsCore/Logger.h>
 #include <DomoticsCore/CoreLog_HAL.h>
 #include <DomoticsCore/Platform_HAL.h>    // For restart()
+#include <DomoticsCore/Uptime.h>          // #547: the uptime past the 32-bit wrap
 #include <DomoticsCore/Wifi_HAL.h>        // For WiFi functions
 #include <DomoticsCore/WiFiServer_HAL.h>  // For WiFiServer and WiFiClient
 // Platform_HAL.h provides: getFreeHeap(), getChipModel(), getChipRevision(), getCpuFreqMHz()
@@ -659,7 +660,7 @@ private:
                      "  CPU Freq: %lu MHz\n"
                      "  WiFi: %s (%s)\n"
                      "  RSSI: %d dBm\n",
-                     (unsigned long)(HAL::Platform::getMillis() / 1000),
+                     (unsigned long)Uptime::seconds(),
                      (unsigned long)HAL::getFreeHeap(),
                      HAL::getChipModel().c_str(), HAL::getChipRevision(),
                      (unsigned long)HAL::getCpuFreqMHz(),

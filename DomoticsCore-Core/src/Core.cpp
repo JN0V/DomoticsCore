@@ -4,6 +4,7 @@
 #include "DomoticsCore/Platform_HAL.h"      // For HAL::getChipId(), HAL::getFreeHeap()
 #include "DomoticsCore/MemoryManager.h"     // For memory profile detection
 #include "DomoticsCore/FlightRecorder.h"    // OBS-3
+#include "DomoticsCore/Uptime.h"            // #547: the uptime past the 32-bit wrap
 #include <string.h>
 
 namespace DomoticsCore {
@@ -111,6 +112,9 @@ bool Core::begin(const CoreConfig& cfg) {
 
 void Core::loop() {
     if (!initialized) return;
+
+    // #547: note the 32-bit clock at each pass, so its wraps are counted.
+    Uptime::note();
     
     // Run component loops
     componentRegistry.loopAll();
@@ -146,7 +150,7 @@ void Core::loop() {
     if (HAL::getMillis() - lastHeartbeat >= 60000) { // Every minute
         lastHeartbeat = HAL::getMillis();
         DLOG_D(LOG_CORE, "Core heartbeat - uptime: %lu seconds, components: %zu", 
-               HAL::getMillis() / 1000, componentRegistry.getComponentCount());
+               (unsigned long)Uptime::seconds(), componentRegistry.getComponentCount());
     }
 }
 
