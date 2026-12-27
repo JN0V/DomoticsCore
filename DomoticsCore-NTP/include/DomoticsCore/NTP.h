@@ -16,6 +16,7 @@
 #include "DomoticsCore/Timer.h"
 #include "DomoticsCore/NTPEvents.h"
 #include "DomoticsCore/Platform_HAL.h"  // For millis/delay abstractions
+#include "DomoticsCore/Uptime.h"        // #547: the uptime past the 32-bit wrap
 #include "NTP_HAL.h"  // Hardware Abstraction Layer for NTP
 #include <cstdint>
 #include <time.h>
@@ -108,7 +109,7 @@ public:
      */
     explicit NTPComponent(const NTPConfig& cfg = NTPConfig())
         : config(cfg), synced(false), syncInProgress(false), 
-          bootTime(HAL::Platform::getMillis()), syncCallback(nullptr),
+          bootTime(Uptime::ms()), syncCallback(nullptr),
           syncTimeoutTimer(cfg.timeoutMs) {
         // Initialize component metadata immediately for dependency resolution
         metadata.name = "NTP";
@@ -390,11 +391,10 @@ public:
      * @return Uptime in milliseconds
      */
     /// @note On ESP32/ESP8266, millis() wraps at ~49.7 days (32-bit unsigned long).
-    /// The subtraction `HAL::Platform::getMillis() - bootTime` handles a single wrap
-    /// correctly due to unsigned arithmetic. On 64-bit native test platforms, unsigned
-    /// long is 64-bit and does not wrap. Return type is uint64_t to accommodate both.
+    /// Uptime (Core) counts the wraps, Core::loop() noting the clock at each pass,
+    /// so the uptime keeps climbing past 49.7 days (#547).
     uint64_t getUptimeMs() const {
-        return (uint64_t)(HAL::Platform::getMillis() - bootTime);
+        return Uptime::ms() - bootTime;
     }
 
     /**
@@ -561,7 +561,7 @@ private:
     /// (inherent millis() limitation). On 64-bit native test platforms, unsigned long
     /// is 64-bit and does not wrap. This difference is acceptable for testing purposes
     /// but should be considered if writing tests that simulate long uptimes.
-    unsigned long bootTime;
+    uint64_t bootTime;   // Uptime::ms() when the component was built
     SyncCallback syncCallback;
     // Seconds since 1970 of a broken-down time read as UTC (days from civil).
     static int64_t civilSeconds(const struct tm& t) {

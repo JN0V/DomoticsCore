@@ -1,5 +1,5 @@
 <!-- workline
-sources: [DomoticsCore-Core/include/DomoticsCore/ArduinoJsonString.h, DomoticsCore-Core/include/DomoticsCore/AuthDelay.h, DomoticsCore-Core/include/DomoticsCore/ComponentConfig.h, DomoticsCore-Core/include/DomoticsCore/ComponentRegistry.h, DomoticsCore-Core/include/DomoticsCore/Core.h, DomoticsCore-Core/include/DomoticsCore/CoreLog_ESP32.h, DomoticsCore-Core/include/DomoticsCore/CoreLog_ESP8266.h, DomoticsCore-Core/include/DomoticsCore/CoreLog_HAL.h, DomoticsCore-Core/include/DomoticsCore/CoreLog_Stub.h, DomoticsCore-Core/include/DomoticsCore/EventBus.h, DomoticsCore-Core/include/DomoticsCore/Events.h, DomoticsCore-Core/include/DomoticsCore/Filesystem_ESP32.h, DomoticsCore-Core/include/DomoticsCore/Filesystem_ESP8266.h, DomoticsCore-Core/include/DomoticsCore/Filesystem_HAL.h, DomoticsCore-Core/include/DomoticsCore/Filesystem_Stub.h, DomoticsCore-Core/include/DomoticsCore/FlightRecorder.h, DomoticsCore-Core/include/DomoticsCore/IComponent.h, DomoticsCore-Core/include/DomoticsCore/Logger.h, DomoticsCore-Core/include/DomoticsCore/MemoryManager.h, DomoticsCore-Core/include/DomoticsCore/Platform_Arduino.h, DomoticsCore-Core/include/DomoticsCore/Platform_ESP32.h, DomoticsCore-Core/include/DomoticsCore/Platform_ESP8266.h, DomoticsCore-Core/include/DomoticsCore/Platform_HAL.h, DomoticsCore-Core/include/DomoticsCore/Platform_Stub.h, DomoticsCore-Core/include/DomoticsCore/StringParse.h, DomoticsCore-Core/include/DomoticsCore/Testing/HeapTracker.h, DomoticsCore-Core/include/DomoticsCore/Testing/HeapTracker_HAL.h, DomoticsCore-Core/include/DomoticsCore/Testing/HeapTracker_Native.h, DomoticsCore-Core/include/DomoticsCore/Timer.h, DomoticsCore-Core/src/Core.cpp, DomoticsCore-Core/src/FlightRecorder.cpp, DomoticsCore-Core/src/IComponent.cpp]
+sources: [DomoticsCore-Core/include/DomoticsCore/ArduinoJsonString.h, DomoticsCore-Core/include/DomoticsCore/AuthDelay.h, DomoticsCore-Core/include/DomoticsCore/ComponentConfig.h, DomoticsCore-Core/include/DomoticsCore/ComponentRegistry.h, DomoticsCore-Core/include/DomoticsCore/Core.h, DomoticsCore-Core/include/DomoticsCore/CoreLog_ESP32.h, DomoticsCore-Core/include/DomoticsCore/CoreLog_ESP8266.h, DomoticsCore-Core/include/DomoticsCore/CoreLog_HAL.h, DomoticsCore-Core/include/DomoticsCore/CoreLog_Stub.h, DomoticsCore-Core/include/DomoticsCore/EventBus.h, DomoticsCore-Core/include/DomoticsCore/Events.h, DomoticsCore-Core/include/DomoticsCore/Filesystem_ESP32.h, DomoticsCore-Core/include/DomoticsCore/Filesystem_ESP8266.h, DomoticsCore-Core/include/DomoticsCore/Filesystem_HAL.h, DomoticsCore-Core/include/DomoticsCore/Filesystem_Stub.h, DomoticsCore-Core/include/DomoticsCore/FlightRecorder.h, DomoticsCore-Core/include/DomoticsCore/IComponent.h, DomoticsCore-Core/include/DomoticsCore/Logger.h, DomoticsCore-Core/include/DomoticsCore/MemoryManager.h, DomoticsCore-Core/include/DomoticsCore/Platform_Arduino.h, DomoticsCore-Core/include/DomoticsCore/Platform_ESP32.h, DomoticsCore-Core/include/DomoticsCore/Platform_ESP8266.h, DomoticsCore-Core/include/DomoticsCore/Platform_HAL.h, DomoticsCore-Core/include/DomoticsCore/Platform_Stub.h, DomoticsCore-Core/include/DomoticsCore/StringParse.h, DomoticsCore-Core/include/DomoticsCore/Testing/HeapTracker.h, DomoticsCore-Core/include/DomoticsCore/Testing/HeapTracker_HAL.h, DomoticsCore-Core/include/DomoticsCore/Testing/HeapTracker_Native.h, DomoticsCore-Core/include/DomoticsCore/Timer.h, DomoticsCore-Core/include/DomoticsCore/Uptime.h, DomoticsCore-Core/src/Core.cpp, DomoticsCore-Core/src/FlightRecorder.cpp, DomoticsCore-Core/src/IComponent.cpp]
 checked: b6830c4
 judged: 8144453
 verified: agent:documentalist
@@ -18,7 +18,7 @@ verified: agent:documentalist
 4. [Component Status, Metadata and String Parsing](#4-component-status-metadata-and-string-parsing)
 5. [EventBus](#5-eventbus)
 6. [Logger](#6-logger)
-7. [Timer (NonBlockingDelay) and AuthDelay](#7-timer-nonblockingdelay-and-authdelay)
+7. [Timer (NonBlockingDelay), AuthDelay and Uptime](#7-timer-nonblockingdelay-authdelay-and-uptime)
 8. [MemoryManager](#8-memorymanager)
 9. [HeapTracker (Testing)](#9-heaptracker-testing)
 10. [Platform HAL](#10-platform-hal)
@@ -426,7 +426,7 @@ Every log macro calls `LoggerCallbacks::broadcast()` after serial output, enabli
 
 ---
 
-## 7. Timer (NonBlockingDelay) and AuthDelay
+## 7. Timer (NonBlockingDelay), AuthDelay and Uptime
 
 **Header:** `DomoticsCore/Timer.h`
 **Namespace:** `DomoticsCore::Utils`
@@ -467,6 +467,29 @@ forgotten. All times are `millis()` values and survive its wrap.
 | **isWaiting** | `bool isWaiting(uint32_t ip, unsigned long now, uint32_t capMs) const` | `true` while `ip` is inside that wait. |
 | **noteFailure** | `uint8_t noteFailure(uint32_t ip, unsigned long now)` | Records a failure and returns the address's count of consecutive failures. |
 | **forget** | `void forget(uint32_t ip)` | Clears the address, after a success. |
+
+### Uptime
+
+**Header:** `DomoticsCore/Uptime.h`
+**Namespace:** `DomoticsCore`
+
+The device's uptime past the wrap of a board's 32-bit `millis()` (49 days
+17 h), one for every component: the WebUI header's `webui_uptime`, SystemInfo's
+`metrics.uptime`, NTP's `getUptimeMs()`, the console's `info` and `status`, and
+Core's heartbeat log read it. It keeps the last 32-bit reading and a wrap count;
+`HAL::Platform::getMillis()` is narrowed to `uint32_t` before it is compared, so
+the native build behaves as a board. `Core::loop()` notes the clock at each
+pass, and every read notes it too. A device whose loop is not called, nor its
+uptime read, for 49.7 days misses a wrap. System's MQTT telemetry keeps its own
+counter (`SystemTelemetry::noteMillis()`).
+
+| Method | Signature | Description |
+|--------|-----------|-------------|
+| **ms** | `static uint64_t ms()` | Milliseconds since boot; notes the clock. |
+| **seconds** | `static uint32_t seconds()` | Whole seconds since boot; notes the clock. |
+| **note** | `static uint64_t note()` | Notes the clock now; returns `ms()`. |
+| **noteMillis** | `static uint64_t noteMillis(uint32_t nowMs)` | Notes a 32-bit reading; a reading below the last one counts a wrap. |
+| **resetForTest** | `static void resetForTest()` | Forgets the readings and the wraps. |
 
 ---
 

@@ -15,6 +15,7 @@
  */
 
 #include <DomoticsCore/Core.h>
+#include <DomoticsCore/Uptime.h>   // #547: the uptime past the 32-bit wrap
 #include <DomoticsCore/LED.h>
 #include <DomoticsCore/RemoteConsole.h>
 #include <DomoticsCore/Wifi.h>
@@ -637,7 +638,7 @@ private:
                  "  Free Heap: %lu bytes\n"
                  "  State: %s\n",
                  config.deviceName.c_str(), config.firmwareVersion.c_str(),
-                 (unsigned long)(HAL::getMillis() / 1000),
+                 (unsigned long)Uptime::seconds(),
                  (unsigned long)HAL::getFreeHeap(),
                  systemStateToString(state));
         return String(buf);

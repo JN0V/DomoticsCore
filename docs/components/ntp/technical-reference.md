@@ -205,7 +205,7 @@ Returns the current time in ISO 8601 format with timezone offset, e.g., `"2025-1
 
 #### `uint64_t getUptimeMs() const`
 
-Returns the number of milliseconds elapsed since the component was constructed (approximately since device boot).
+Returns the number of milliseconds elapsed since the component was constructed (approximately since device boot). Read from Core's `Uptime`, it keeps climbing past the 49.7-day wrap of a board's `millis()` while `Core::loop()` runs.
 
 #### `String getFormattedUptime() const`
 

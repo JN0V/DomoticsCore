@@ -23,6 +23,7 @@
 #include "DomoticsCore/AuthDelay.h"
 #include "DomoticsCore/Logger.h"
 #include "DomoticsCore/Platform_HAL.h"  // For HAL::getFreeHeap()
+#include "DomoticsCore/Uptime.h"        // #547: the uptime past the 32-bit wrap
 #include "DomoticsCore/MemoryManager.h" // For adaptive WS limits
 #include "DomoticsCore/WebUI_HAL.h"     // For WebUI buffer sizes
 #include "DomoticsCore/Generated/WebUIAssets.h"
@@ -368,7 +369,7 @@ public:
     String getWebUIData(const String& contextId) override {
         if (contextId == "webui_uptime") {
             JsonDocument doc;
-            uint32_t seconds = HAL::Platform::getMillis() / 1000;
+            uint32_t seconds = Uptime::seconds();
             uint32_t days = seconds / 86400;
             seconds %= 86400;
             uint32_t hours = seconds / 3600;
