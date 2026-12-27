@@ -1,6 +1,6 @@
 <!-- workline
 sources: []
-weighed: f416114c05e6
+weighed: 276d7b8853d9
 -->
 # DomoticsCore — Code Remediation Roadmap v2
 
