@@ -247,7 +247,7 @@ ota->setDownloader([](const String& url, size_t& totalSize,
 
 If either provider is not set, the corresponding network features log an error and fail gracefully.
 
-**Watchdog safety**: During remote downloads, the `installFromUrl` chunk callback calls `HAL::Platform::yield()` after each chunk write to prevent watchdog timer resets on long transfers.
+**Watchdog safety**: A download from an address runs inside `loop()`, which the loop watchdog (`loopWatchdogSeconds`, see the System component) guards. The chunk callbacks of `installFromUrl` (install) and `fingerprintFromUrl` (download only to compare with the running firmware) call `HAL::Platform::feedLoopWatchdog()` after each piece that brought bytes, then `HAL::Platform::yield()`: a slow download goes on as long as bytes arrive, whatever its total length. `yield()` alone does not feed the loop watchdog. An empty read feeds nothing, so a server that stops sending for longer than the watchdog's delay still restarts the device. An upload from the web page does not run in `loop()` and is not concerned.
 
 ---
 
