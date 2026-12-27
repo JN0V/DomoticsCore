@@ -19,4 +19,5 @@ sources: [library.json, library.properties, tools/check_versions.py, release-ple
   This script ensures that, for every `DomoticsCore-*` directory:
 
   - `library.json.version` matches all `metadata.version = "X.Y.Z"` assignments under `include/` and `src/`.
+  - a component whose code under `include/` and `src/` uses a name Core has only from 1.15.0 (`dc_eventBus`, `dc_core`, `dc_registry`, `dc_setEventBus`, `dc_setCore`, `dc_setRegistry`) asks for `DomoticsCore-Core` `>=1.15.0` or higher in its `library.json` (`Constitution XV [core-minimum]`). Only the constraint is read, never Core's present version, so a minimum can be raised before the release that ships that Core.
   - (Optionally) with `--check-tag`, the root `library.json.version` matches the Git tag `vX.Y.Z` when run on a tagged commit.

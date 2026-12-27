@@ -12,6 +12,7 @@
   --danger-color: #dc3545;
   --info-color: #17a2b8;
   --footer-height: 50px;
+  --header-height: 80px;
 }
 
 /* Light theme overrides */
@@ -66,7 +67,7 @@ body {
   left: 0;
   right: 0;
   z-index: 100;
-  height: 80px;
+  height: var(--header-height);
 }
 
 .header-left {
@@ -119,8 +120,8 @@ body {
 /* Layout */
 .content-wrapper {
   display: flex;
-  margin-top: 80px;
-  height: calc(100vh - 80px - var(--footer-height));
+  margin-top: var(--header-height);
+  height: calc(100vh - var(--header-height) - var(--footer-height));
 }
 
 .sidebar {
@@ -129,8 +130,8 @@ body {
   width: 250px;
   position: fixed;
   left: -250px;
-  top: 80px;
-  height: calc(100vh - 80px - var(--footer-height));
+  top: var(--header-height);
+  height: calc(100vh - var(--header-height) - var(--footer-height));
   transition: left 0.3s ease;
   z-index: 99;
   overflow-y: auto;
@@ -178,7 +179,8 @@ body {
 .components-grid,
 .settings-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+  /* A card is 400px wide at least, unless the screen is narrower. */
+  grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr));
   gap: 1.5rem;
   margin-top: 1.5rem;
 }
@@ -257,6 +259,9 @@ body {
 .components-card .comp-name { font-weight: 600; }
 .components-card .comp-version { color: var(--text-secondary); font-weight: 400; margin-left: 0.35rem; font-size: 0.9em; }
 .components-card .comp-status { text-align: right; padding-right: 0.75rem; }
+/* The Enabled badge stays whole on one line at every width: `.field-value`
+   may break anywhere, the badge may not. */
+.components-card .comp-status .field-value { white-space: nowrap; overflow-wrap: normal; }
 .components-card .comp-toggle { text-align: right; }
 
 .field-row {
@@ -288,7 +293,7 @@ body {
   font-size: 0.9rem;
 }
 .field-label { font-weight: 500; color: var(--text-secondary); }
-.field-value { color: var(--text-primary); font-weight: 600; }
+.field-value { color: var(--text-primary); font-weight: 600; min-width: 0; text-align: right; overflow-wrap: anywhere; }
 
 .field-row-multiselect {
   flex-direction: column;
@@ -304,6 +309,7 @@ body {
 .field-row-multiselect select[multiple] {
   box-sizing: border-box;
   width: 100%;
+  max-width: 100%;
   min-width: 0;
   min-height: 16rem;
 }
@@ -563,4 +569,31 @@ input:checked + .slider:before {
   font-size: 1.25rem;
   font-weight: 600;
   color: var(--primary-color);
+}
+
+/* Phones: the header wraps, time and uptime go on a line of their own under
+   the name, and the cards and their padding shrink to the screen. */
+@media (max-width: 767px) {
+  :root { --header-height: 96px; }
+  .header { flex-wrap: wrap; align-content: center; padding: 0.25rem 1rem; }
+  .header-left { min-width: 0; flex: 1 1 0; }
+  .device-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .header-right { flex: 0 0 auto; }
+  .header-center { order: 3; flex: 0 0 100%; font-size: 0.85rem; }
+  .main-content { padding: 1rem; }
+  .card { padding: 1rem; }
+  .card-content { padding: 0.5rem 0; }
+  .field-row { gap: 0.75rem; }
+  .field-row input[type="text"],
+  .field-row input[type="number"],
+  .field-row input[type="password"],
+  .field-row select,
+  .field-row input[type="range"] { min-width: 0; max-width: 60%; }
+  /* A component's row: the badge (kept whole above) and the switch stay in
+     the card; the component's name is the one that wraps. */
+  .components-card .comp-row { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .components-card .comp-name { min-width: 0; overflow-wrap: anywhere; }
+  /* The file row shrinks with its card: the file's name is cut short. */
+  .file-upload-container,
+  .file-name { min-width: 0; }
 }
