@@ -404,3 +404,136 @@ test('a card without saveTogether still sends one request a field', async () => 
 
     assert.deepStrictEqual(actions(env).map(p => p.get('field')), ['ssid', 'sta_password', 'ap_enabled']);
 });
+
+// jsdom lays nothing out: these read the stylesheet's rules that keep the page
+// inside a phone's screen (#525).
+const fs = require('node:fs');
+const path = require('node:path');
+const css = fs.readFileSync(path.join(__dirname, '..', 'webui_src', 'style.css'), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
+
+// The rules of the last `@media (max-width: 767px)` block, as `selector -> body`.
+function phoneRules() {
+    const re = /@media\s*\(max-width:\s*767px\)\s*\{/g;
+    let start = -1, m;
+    while ((m = re.exec(css))) start = re.lastIndex;
+    assert.ok(start >= 0, 'no @media (max-width: 767px) block');
+    let depth = 1, i = start;
+    for (; i < css.length && depth; i++) {
+        if (css[i] === '{') depth++;
+        else if (css[i] === '}') depth--;
+    }
+    const block = css.slice(start, i - 1);
+    const rules = {};
+    for (const r of block.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        for (const sel of r[1].split(',')) rules[sel.trim()] = (rules[sel.trim()] || '') + r[2];
+    }
+    return rules;
+}
+
+test('no card is wider than a 360 px phone', () => {
+    const m = css.match(/grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(([^,]+),/);
+    assert.ok(m, 'the grids rule was not found');
+    assert.doesNotMatch(m[1].trim(), /^\d+px$/, `a card is at least ${m[1].trim()} wide, whatever the screen`);
+});
+
+test('under 768 px the header wraps and time and uptime get a line of their own', () => {
+    const rules = phoneRules();
+    assert.match(rules['.header'] || '', /flex-wrap:\s*wrap/, 'the header does not wrap on a phone');
+    assert.match(rules['.header-center'] || '', /flex:\s*0 0 100%/, 'time and uptime share the line of the name');
+    assert.match(rules['.header-center'] || '', /order:\s*3/, 'time and uptime are not put after the icons');
+    assert.match(rules['.device-name'] || '', /white-space:\s*nowrap/, 'a long name wraps');
+    assert.match(rules['.device-name'] || '', /text-overflow:\s*ellipsis/, 'a long name is not cut with an ellipsis');
+    assert.match(rules['.header-left'] || '', /min-width:\s*0/, 'the name cannot shrink to leave room for the icons');
+    assert.match(rules[':root'] || '', /--header-height:/, 'the header is not made taller for its second line');
+});
+
+test('the header height is set once, and the page under it follows it', () => {
+    assert.doesNotMatch(css, /\b80px\s*-|(?<![-\w])(top|margin-top|height):\s*80px/,
+        'a fixed 80px is left where the header height belongs');
+    for (const sel of ['.content-wrapper', '.sidebar']) {
+        const body = css.match(new RegExp(`\\n\\${sel}\\s*\\{([^}]*)\\}`));
+        assert.ok(body, `no ${sel} rule`);
+        assert.match(body[1], /var\(--header-height\)/, `${sel} does not follow the header height`);
+    }
+});
+
+// Every rule of the stylesheet, with the query of the @media block it sits in
+// (null outside one).
+function allRules() {
+    const rules = [];
+    const add = (text, media) => {
+        for (const r of text.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+            rules.push({ media, selectors: r[1].split(',').map(s => s.trim()), body: r[2] });
+        }
+    };
+    let i = 0;
+    while (i < css.length) {
+        const at = css.indexOf('@media', i);
+        if (at < 0) { add(css.slice(i), null); break; }
+        add(css.slice(i, at), null);
+        const open = css.indexOf('{', at);
+        let j = open + 1, depth = 1;
+        for (; j < css.length && depth; j++) {
+            if (css[j] === '{') depth++;
+            else if (css[j] === '}') depth--;
+        }
+        add(css.slice(open + 1, j - 1), css.slice(at + 6, open).trim());
+        i = j;
+    }
+    return rules;
+}
+
+// A rule a screen 768 px wide or more gets: outside @media, or in a block
+// whose query has no max-width under 768 px.
+function onDesktop(media) {
+    if (media === null) return true;
+    for (const m of media.matchAll(/max-width:\s*(\d+(?:\.\d+)?)(px|em|rem)/g)) {
+        const px = m[2] === 'px' ? Number(m[1]) : Number(m[1]) * 16;
+        if (px < 768) return false;
+    }
+    return true;
+}
+
+test('from 768 px up, the rows of a card are laid out as before', () => {
+    // `.field-row`, `.card-content .field-row`, `.field-row.x`: the row itself.
+    const isRow = s => /\.field-row(?![\w-])[^\s>+~]*$/.test(s);
+    // `.field-row input…`, `.card .field-row > select`: a field in the row.
+    const isField = s => /\.field-row(?![\w-])[^\s>+~]*[\s>+~].*\b(input|select)\b/.test(s);
+    for (const { media, selectors, body } of allRules()) {
+        if (!onDesktop(media)) continue;
+        const where = media ? ` (in @media ${media})` : '';
+        for (const sel of selectors.filter(isRow)) {
+            assert.doesNotMatch(body, /(^|[;\s])(column-)?gap:/, `a gap between label and value moves the desktop rows: ${sel}${where}`);
+        }
+        for (const sel of selectors.filter(isField)) {
+            assert.doesNotMatch(body, /(min|max)-width:/, `${sel} is narrowed on the desktop too${where}`);
+        }
+    }
+    const rules = phoneRules();
+    assert.match(rules['.field-row'] || '', /gap:/, 'a phone loses the gap between label and value');
+    assert.match(rules['.field-row select'] || '', /max-width:\s*60%/, 'a list is not narrowed on a phone');
+    assert.match(rules['.field-row input[type="text"]'] || '', /min-width:\s*0/, 'a text box cannot shrink on a phone');
+});
+
+test('under 768 px a card\'s slider shrinks with its card', () => {
+    const rules = phoneRules();
+    const body = rules['.field-row input[type="range"]'] || '';
+    assert.match(body, /max-width:\s*\d+%/, 'a slider keeps its 180px and leaves a narrow card');
+    assert.match(body, /min-width:\s*0/, 'a slider cannot shrink on a phone');
+});
+
+test('under 768 px a component\'s badge is whole and its name gives way', () => {
+    const rules = phoneRules();
+    const badge = rules['.components-card .comp-status .field-value'] || '';
+    assert.match(badge, /white-space:\s*nowrap/, 'the Enabled badge is cut over several lines');
+    assert.match(rules['.components-card .comp-row'] || '', /grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto\s+auto/,
+        'the name keeps its whole width and pushes the badge and the switch out of the card');
+    assert.match(rules['.components-card .comp-name'] || '', /overflow-wrap:\s*anywhere/, 'a long name cannot wrap');
+});
+
+test('under 768 px the file row shrinks with its card', () => {
+    const rules = phoneRules();
+    assert.match(rules['.file-upload-container'] || '', /min-width:\s*0/, 'the file row cannot be narrower than its button and file name');
+    assert.match(rules['.file-name'] || '', /min-width:\s*0/, 'the file name keeps its whole width and pushes the row out of its card');
+});
