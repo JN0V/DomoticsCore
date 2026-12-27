@@ -33,6 +33,8 @@ private:
         std::vector<uint8_t> readBuffer;
         size_t readPos = 0;
         uint32_t clientId = 0;
+        bool writeFails = false;      // a peer that takes nothing more: see setWriteFailsForTest()
+        uint32_t failedWrites = 0;    // writes refused while so
     };
     std::shared_ptr<SharedState> _s;
 
@@ -70,8 +72,16 @@ public:
     size_t print(const char* str) { return write(str); }
     size_t print(const String& str) { return write(str.c_str()); }
 
-    size_t write(uint8_t c) { _s->writeBuffer.push_back(c); return 1; }
+    // A board's write to a peer that takes nothing more returns short (ESP32
+    // after its retries, ESP8266 after its timeout); the stand-in returns 0 at once.
+    size_t write(uint8_t c) {
+        if (_s->writeFails) { _s->failedWrites++; return 0; }
+        _s->writeBuffer.push_back(c);
+        return 1;
+    }
     size_t write(const uint8_t* buf, size_t size) {
+        if (size == 0) return 0;
+        if (_s->writeFails) { _s->failedWrites++; return 0; }
         _s->writeBuffer.insert(_s->writeBuffer.end(), buf, buf + size);
         return size;
     }
@@ -114,6 +124,10 @@ public:
         if (str) simulateIncomingData((const uint8_t*)str, strlen(str));
     }
     void simulateDisconnect() { _s->connected = false; }
+    /** @brief Make every write from now on fail, as to a peer that receives nothing more. */
+    void setWriteFailsForTest(bool fails) { _s->writeFails = fails; }
+    /** @brief Writes refused since the client was made, shared by every copy. */
+    uint32_t failedWritesForTest() const { return _s->failedWrites; }
 };
 
 /**
