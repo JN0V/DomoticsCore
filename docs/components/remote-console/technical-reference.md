@@ -172,6 +172,8 @@ Changes the Telnet port at runtime. Returns `true` immediately without side effe
 
 Logs a message to the circular buffer and streams it to all connected clients. Messages above the current log level or not matching the active tag filter are silently discarded.
 
+A client whose line does not go out whole — a peer that receives nothing more — is stopped at that first failed line and gets no other line: neither the next ones nor the platform's own report of the failure (`write(): fail on fd …`), which the console drains from the core's log afterwards. The next `loop()` removes it and logs `Client dropped: #<id> took no more lines`. On ESP32 that one failed write still holds the loop about 10 s (the core's 10 tries of 1 s); it used to be that long for every line, until the watchdog restarted the device. The history a new client is welcomed with goes out the same way.
+
 #### `void registerCommand(const String& cmd, CommandHandler handler)`
 
 Registers a custom command. If a command with the same name already exists, it is overwritten.
