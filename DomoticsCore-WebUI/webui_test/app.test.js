@@ -979,3 +979,39 @@ test('the banner hides neither the section title nor the menu', () => {
     assert.match(rule('.content-wrapper'), /margin-top:\s*calc\(var\(--header-height\)\s*\+\s*var\(--banner-height\)\)/, 'the page does not move down under the banner');
     assert.match(rule('.sidebar'), /top:\s*calc\(var\(--header-height\)\s*\+\s*var\(--banner-height\)\)/, 'the menu does not move down under the banner');
 });
+
+// The page as the firmware serves it: embed_webui.py minifies style.css into
+// it, and a calc() whose '+' or '-' lost its spaces is dropped by a browser.
+function servedPage() {
+    const { spawnSync } = require('node:child_process');
+    const run = spawnSync('python3', ['-I', require('node:path').join(__dirname, 'embedded_page.py')], { encoding: 'utf8' });
+    if (run.error) throw run.error;
+    assert.strictEqual(run.status, 0, run.stderr);
+    return run.stdout;
+}
+
+function calcs(css) {
+    const out = [];
+    for (let i = css.indexOf('calc('); i !== -1; i = css.indexOf('calc(', i + 1)) {
+        let depth = 0, j = i + 4;
+        do { if (css[j] === '(') depth++; else if (css[j] === ')') depth--; j++; } while (depth && j < css.length);
+        out.push(css.slice(i, j));
+    }
+    return out;
+}
+
+test('in the page the firmware serves, the banner hides neither the section title nor the menu', () => {
+    const page = servedPage();
+    const css = (page.match(/<style>([\s\S]*?)<\/style>/) || [])[1];
+    assert.ok(css, 'the served page has no inline style');
+    const found = calcs(css);
+    assert.ok(found.length >= 4, `${found.length} calc() in the served style`);
+    for (const c of found) {
+        const ops = c.replace(/var\(--[\w-]+\)/g, 'V');
+        // A binary + or - needs a space on each side; a sign sits after '(' or a space.
+        assert.doesNotMatch(ops, /[^\s(][+-]|\s[+-][V(]/, `a browser drops ${c}`);
+    }
+    const rule = sel => (css.match(new RegExp(`(?:^|\\})${sel.replace(/\./g, '\\.')}\\{([^}]*)\\}`)) || [])[1] || '';
+    assert.match(rule('.content-wrapper'), /margin-top:calc\(var\(--header-height\) \+ var\(--banner-height\)\)/, 'the page loses its top margin');
+    assert.match(rule('.sidebar'), /top:calc\(var\(--header-height\) \+ var\(--banner-height\)\)/, 'the menu loses its top');
+});
