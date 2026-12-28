@@ -104,7 +104,7 @@ DomoticsCore-Wifi/
 
 ## Platform Notes
 
-- **ESP32**: one radio, shared: the AP and the station run together, on one channel. Once the station is connected, the AP moves to its network's channel; while the station searches, the AP goes unheard for a few seconds.
+- **ESP32**: one radio, shared: the AP and the station run together, on one channel. Once the station is connected, the AP moves to its network's channel; while the station searches, the AP goes unheard for a few seconds. Beside the rescue AP, with ESP-IDF 5.3 or later (`espressif32@8.0.0`), the search goes back to the AP's channel for 150 ms between two channels it searches, so a phone joining the AP then is answered.
 - **ESP8266**: Single radio shared between AP and STA. The component handles channel synchronization by stopping the AP during STA connection, then restarting it on the STA channel.
 
 ## Examples

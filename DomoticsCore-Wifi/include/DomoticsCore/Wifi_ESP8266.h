@@ -35,7 +35,7 @@ inline void setMode(WiFiHAL::Mode mode) {
     }
 }
 
-inline void connect(const char* ssid, const char* password) {
+inline void connect(const char* ssid, const char* password, bool /*keepAPHeard*/) {
     if (password && strlen(password) > 0) {
         WiFi.begin(ssid, password);
     } else {

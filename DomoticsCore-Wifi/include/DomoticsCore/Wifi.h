@@ -125,7 +125,10 @@ private:
     // start of the last one. A search that finds no network is over in
     // about 3 s (ESP32 and ESP32-C3, espressif32 8.0.0) and the radio is
     // then back on the AP's channel by itself: the spacing alone makes the
-    // refusals rare. A returning network is still found within this period
+    // refusals rare. Each search beside the rescue AP also keeps the AP
+    // heard (connect()'s keepAPHeard): on an ESP32 it comes back to the AP's
+    // channel between the channels it searches, so a join during it is
+    // answered too. A returning network is still found within this period
     // and one attempt's timeout.
     static constexpr uint32_t RESCUE_SEARCH_PERIOD_MS = 60000;
     String lastAttemptSsid_;                 // the name and password of that attempt
@@ -1242,7 +1245,10 @@ private:
         // setCredentials(), the WebUI) all connect with sleep off.
         HAL::WiFiHAL::setSleep(false);
 #endif
-        HAL::WiFiHAL::connect(ssid.c_str(), password.c_str());
+        // Beside the rescue AP, the search keeps the AP heard: it comes
+        // back to the AP's channel between the channels it searches, so a
+        // phone joining the AP during the search is answered (#555).
+        HAL::WiFiHAL::connect(ssid.c_str(), password.c_str(), rescueAPOpen_);
         
         isConnecting = true;
         connectionStartTime = HAL::Platform::getMillis();

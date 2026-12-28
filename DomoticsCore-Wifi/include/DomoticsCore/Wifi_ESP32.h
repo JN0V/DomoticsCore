@@ -13,6 +13,8 @@
 #include <WiFiClientSecure.h>
 #include "WifiScanDeadline.h"
 #include <esp_arduino_version.h>
+#include <esp_idf_version.h>
+#include <esp_wifi.h>
 
 // Arduino core 3 and later (espressif32 8.0.0 on) add WL_STOPPED (254): the
 // status of a station interface that is not started, which is what an ESP32
@@ -20,6 +22,14 @@
 // getConnectionStatusString() names it only where this is set.
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
 #define DOMOTICS_WIFI_HAS_STOPPED 1
+#endif
+
+// ESP-IDF 5.3 and later (Arduino core 3.1 on) let the station's default scan
+// parameters be set, and they are the ones its connect search uses too:
+// among them, how long the radio stays back on its home channel, the open
+// AP's, between two channels it searches (30 ms by default, 150 ms at most).
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 3, 0)
+#define DOMOTICS_WIFI_HAS_SCAN_DEFAULTS 1
 #endif
 
 namespace DomoticsCore {
@@ -39,7 +49,30 @@ inline void setMode(WiFiHAL::Mode mode) {
     }
 }
 
-inline void connect(const char* ssid, const char* password) {
+// Whether the station's search was last set to keep the AP heard.
+inline bool& searchKeepsAPHeard() { static bool on = false; return on; }
+
+// With an AP open beside the station, a search that sweeps every channel
+// leaves the AP's channel for a few seconds; a phone joining the AP then is
+// turned away (#555: 7 joins of 9 on an ESP32-C3, espressif32 8.0.0). Kept
+// heard, the search comes back to the AP's channel for 150 ms, the most the
+// IDF allows, between each two channels: the AP's beacons and a phone's join
+// are answered all along the search. Set back to the IDF's defaults (all 0)
+// for the next search without the AP, and only then: parameters set by the
+// application itself are left alone. Without the API (core 2), nothing.
+inline void keepAPHeardWhileSearching(bool on) {
+#if DOMOTICS_WIFI_HAS_SCAN_DEFAULTS
+    if (on == searchKeepsAPHeard()) return;
+    wifi_scan_default_params_t params = {};
+    if (on) params.home_chan_dwell_time = 150;
+    if (esp_wifi_set_scan_parameters(&params) == ESP_OK) searchKeepsAPHeard() = on;
+#else
+    (void)on;
+#endif
+}
+
+inline void connect(const char* ssid, const char* password, bool keepAPHeard) {
+    keepAPHeardWhileSearching(keepAPHeard);
     if (password && strlen(password) > 0) {
         WiFi.begin(ssid, password);
     } else {

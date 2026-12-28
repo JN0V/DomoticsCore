@@ -102,6 +102,14 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   the router gave when the device is on the home network, and the access
   point's address only when it runs its own access point. It always printed
   `http://192.168.4.1` before.
+- WiFi: beside the rescue access point (`rescueAPDelay`), the device's search
+  for its lost network now keeps the access point heard on an ESP32 built with
+  ESP-IDF 5.3 or later (`espressif32@8.0.0`): between two channels it
+  searches, it goes back to the access point's channel for 150 ms (30 ms
+  before), so a phone joining the access point during a search is answered.
+  On an ESP32-C3, 7 joins of 9 made during a search failed. A search with no
+  access point open is unchanged. `HAL::WiFiHAL::connect()` takes a third
+  argument for it, `keepAPHeard`, false by default.
 
 ## [2.14.1](https://github.com/JN0V/DomoticsCore/compare/v2.14.0...v2.14.1) (2026-12-23)
 
