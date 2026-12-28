@@ -106,7 +106,7 @@ private:
         unsigned long authNotBefore = 0;   // SEC-4: an auth line is held until this
         bool authPending = false;
         String authPendingArgs;
-        bool sendFailed = false;           // #556: a log line did not go out; the client is dropped
+        bool sendFailed = false;           // #556: a write did not go out whole; the client is dropped
     };
     std::map<uint32_t, ClientState> clientState;
     // Per-address failure memory, so a reconnection keeps its wait.
@@ -431,7 +431,7 @@ public:
                 auto st = clientState.find(peer.first);
                 if (client.connected() && st != clientState.end() && st->second.authenticated &&
                     !st->second.sendFailed) {
-                    sendLogText(st->second, client, formatted);
+                    sendText(st->second, client, formatted);
                 }
             }
         }
@@ -718,28 +718,30 @@ private:
         if (!args.isEmpty() && !config.password.isEmpty() && config.password == args) {
             st.authenticated = true;
             authDelay.forget(ip);
-            client.println("Authentication successful!");
+            sendLine(st, client, "Authentication successful!");
             return;
         }
         const uint8_t failures = authDelay.noteFailure(ip, now);
         const unsigned long wait = Utils::AuthDelay::waitMs(failures, config.authDelayMaxMs);
         st.authNotBefore = now + wait;
         DLOG_W(LOG_CONSOLE, "Auth failure #%u from client #%u; next attempt read in %lu ms", failures, clientId, wait);
-        client.println("Authentication failed.");
+        sendLine(st, client, "Authentication failed.");
     }
 
     /**
-     * @brief Send log text to one client, and drop the client the first time
-     *        the text does not go out whole (#556).
+     * @brief Send text to one client in one write, and drop the client the
+     *        first time the text does not go out whole (#556).
      *
      * A board's write to a peer that takes nothing more blocks before it gives
      * up (ESP32: 10 tries of 1 s, then the core logs "write(): fail on fd …").
-     * Trying again — the next line, or the core's own report of that failure,
-     * drained back into log() — would block again for every line, and the loop
-     * would never come back. So the client is stopped at once, and the pass over
-     * the clients in loop() removes it; until then log() skips it.
+     * Trying again — the next line, a command's answer, its prompt, or the
+     * core's own report of that failure drained back into log() — would block
+     * about 10 s more each time. So the client is stopped at once, nothing more
+     * is written to it, and the pass over the clients in loop() removes it.
+     * Every write to a connected client goes through here.
      */
-    bool sendLogText(ClientState& st, HAL::WiFiClient& client, const String& text) {
+    bool sendText(ClientState& st, HAL::WiFiClient& client, const String& text) {
+        if (st.sendFailed) return false;
         const size_t len = text.length();
         if (len == 0) return true;
         if (client.print(text) == len) return true;
@@ -748,28 +750,36 @@ private:
         return false;
     }
 
+    /** @brief sendText() of one line: the text and its "\r\n" in one write. */
+    bool sendLine(ClientState& st, HAL::WiFiClient& client, const char* text) {
+        String line(text);
+        line += "\r\n";
+        return sendText(st, client, line);
+    }
+
     void sendWelcome(ClientState& st, HAL::WiFiClient& client) {
-        client.println("\n========================================");
-        client.println("  DomoticsCore Remote Console");
-        client.println("========================================");
+        // Each write stops here at the first that fails: the client is dropped.
+        if (!sendLine(st, client, "\n========================================")) return;
+        if (!sendLine(st, client, "  DomoticsCore Remote Console")) return;
+        if (!sendLine(st, client, "========================================")) return;
 
         if (config.requireAuth) {
-            client.println("Authentication required. Use: auth <password>\n");
+            if (!sendLine(st, client, "Authentication required. Use: auth <password>\n")) return;
         } else {
-            client.println("Type 'help' for available commands\n");
+            if (!sendLine(st, client, "Type 'help' for available commands\n")) return;
 
             // Show recent logs only if not requiring auth
             auto recent = getRecentLogs(10);
             if (!recent.empty()) {
-                client.println("Recent logs:");
+                if (!sendLine(st, client, "Recent logs:")) return;
                 for (const auto& entry : recent) {
-                    if (!sendLogText(st, client, formatLogEntry(entry))) return;   // dropped
+                    if (!sendText(st, client, formatLogEntry(entry))) return;
                 }
-                client.println();
+                if (!sendLine(st, client, "")) return;
             }
         }
 
-        client.print("> ");  // Show initial prompt
+        sendText(st, client, "> ");  // Show initial prompt
     }
     
     void handleClient(uint32_t clientId, HAL::WiFiClient& client) {
@@ -777,13 +787,15 @@ private:
             // SEC-4: an auth attempt made too soon after a failure waits here, and
             // nothing else is read from this client until it has been evaluated.
             ClientState& st = clientState[clientId];
+            // #556: a client a write to failed gets nothing more; loop() drops it.
+            if (st.sendFailed) return;
             if (st.authPending) {
                 if ((long)(HAL::Platform::getMillis() - st.authNotBefore) < 0) return;
                 st.authPending = false;
                 String args = st.authPendingArgs;
                 st.authPendingArgs = "";
                 evaluateAuth(clientId, client, args);
-                client.print("> ");
+                if (!sendText(st, client, "> ")) return;
             }
         }
         // BUG-22, first half: bounded read, so a client streaming bytes without
@@ -856,34 +868,38 @@ private:
                 cmd.toLowerCase();
 
                 // Handle auth command specially (needs client context)
+                // #556: every answer and prompt goes out through sendText():
+                // the first write that does not go out whole stops the client,
+                // and nothing more is written to it, the prompt included.
+                ClientState& st = clientState[clientId];
                 if (cmd == "auth") {
-                    ClientState& st = clientState[clientId];
                     if (!config.requireAuth) {
-                        client.println("Authentication not required.");
+                        if (!sendLine(st, client, "Authentication not required.")) return;
                     } else if ((long)(HAL::Platform::getMillis() - st.authNotBefore) < 0) {
                         st.authPending = true;   // SEC-4: held, evaluated when the wait has passed
                         st.authPendingArgs = args;
                         return;
                     } else {
                         evaluateAuth(clientId, client, args);
+                        if (st.sendFailed) return;
                     }
-                    client.print("> ");
+                    if (!sendText(st, client, "> ")) return;
                     continue;
                 }
 
                 // Block commands if not authenticated (allow help + quit for discoverability)
                 if (config.requireAuth
-                    && !clientState[clientId].authenticated
+                    && !st.authenticated
                     && cmd != "help" && cmd != "quit") {
-                    client.println("Authentication required. Use: auth <password>");
-                    client.print("> ");
+                    if (!sendLine(st, client, "Authentication required. Use: auth <password>")) return;
+                    if (!sendText(st, client, "> ")) return;
                     continue;
                 }
 
                 // Block commands if allowCommands is false (except help, quit)
                 if (!config.allowCommands && cmd != "help" && cmd != "quit") {
-                    client.println("Commands are disabled.");
-                    client.print("> ");
+                    if (!sendLine(st, client, "Commands are disabled.")) return;
+                    if (!sendText(st, client, "> ")) return;
                     continue;
                 }
 
@@ -893,20 +909,18 @@ private:
                     String result = it->second(args);
 
                     if (result == "QUIT") {
-                        client.println("Goodbye!");
+                        sendLine(st, client, "Goodbye!");
                         client.stop();
                         return;
                     }
 
-                    if (!result.isEmpty()) {
-                        client.print(result);
-                    }
-                    client.print("> ");  // Show prompt after command
+                    if (!sendText(st, client, result)) return;   // dropped
+                    if (!sendText(st, client, "> ")) return;  // Show prompt after command
                 } else {
                     char buf[128];
                     snprintf(buf, sizeof(buf), "Unknown command: %s (type 'help' for commands)", cmd.c_str());
-                    client.println(buf);
-                    client.print("> ");  // Show prompt after error
+                    if (!sendLine(st, client, buf)) return;
+                    if (!sendText(st, client, "> ")) return;  // Show prompt after error
                 }
             }
             // Handle backspace
