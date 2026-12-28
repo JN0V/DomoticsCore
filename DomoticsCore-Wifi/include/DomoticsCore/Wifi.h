@@ -121,10 +121,12 @@ private:
     uint32_t lastAttemptAt_ = 0;             // when the last station attempt started (getMillis)
     // While the rescue AP is open with nobody on it, a station attempt (a
     // search: the radio leaves the AP's channel for it, and a phone joining
-    // then is turned away) starts at most once in this long, from the start
-    // of the last one; an attempt that fails is stopped, so the radio stays
-    // on the AP's channel until the next one. A returning network is still
-    // found within this period and one attempt's timeout.
+    // then can be turned away) starts at most once in this long, from the
+    // start of the last one. A search that finds no network is over in
+    // about 3 s (ESP32 and ESP32-C3, espressif32 8.0.0) and the radio is
+    // then back on the AP's channel by itself: the spacing alone makes the
+    // refusals rare. A returning network is still found within this period
+    // and one attempt's timeout.
     static constexpr uint32_t RESCUE_SEARCH_PERIOD_MS = 60000;
     String lastAttemptSsid_;                 // the name and password of that attempt
     String lastAttemptPassword_;
@@ -339,8 +341,8 @@ public:
                     DLOG_E(LOG_WIFI, "Wifi connection timeout - status: %d", HAL::WiFiHAL::getRawStatus());
                     setStatus(ComponentStatus::TimeoutError);
                     emit(WifiEvents::EVENT_STA_CONNECTED, false);
-                    // Beside the rescue AP, the station stops searching until
-                    // its next attempt: the radio stays on the AP's channel.
+                    // Beside the rescue AP, a failed attempt is ended here,
+                    // so that nothing of it goes on until the next one.
                     if (rescueAPOpen_) HAL::WiFiHAL::disconnect();
                 }
             }
@@ -348,7 +350,7 @@ public:
         
         // Handle reconnection attempts. An attempt moves the radio off the
         // rescue AP's channel: a phone on the AP can be cut off, and one
-        // joining it is turned away. So while the rescue AP is open the
+        // joining it can be turned away. So while the rescue AP is open the
         // automatic ones are spaced (rescueAPHoldsSearch()): with a phone on
         // it, one a rescue delay, so a phone that stays joined never keeps
         // the device off its own network; with nobody on it, one a
@@ -924,8 +926,9 @@ public:
                 return true;
             }
             
-            // Sufficient heap: direct simultaneous AP+STA (no AP disruption).
-            // Dual-radio platforms (ESP32) can run AP and STA on different channels.
+            // Sufficient heap: direct simultaneous AP+STA (the AP is not
+            // restarted). The one radio is shared: once the station connects,
+            // the AP moves to its network's channel.
             if (freeHeap >= 10000) {
                 DLOG_I(LOG_WIFI, "Enabling STA+AP mode (heap: %u)", (unsigned)freeHeap);
                 HAL::WiFiHAL::setMode(HAL::WiFiHAL::Mode::StationAndAP);

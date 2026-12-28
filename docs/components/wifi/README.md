@@ -19,7 +19,7 @@ When no SSID is configured, the device automatically starts in AP mode with an a
 |---------|-------------|
 | **STA Mode** | Non-blocking connection to a WiFi network with automatic reconnection |
 | **AP Mode** | Create an access point for direct device configuration |
-| **STA+AP Mode** | Run both modes simultaneously (dual radio on ESP32, channel-synced on ESP8266) |
+| **STA+AP Mode** | Run both modes simultaneously (one shared radio, on one channel) |
 | **Async Scanning** | Non-blocking network scan that avoids watchdog resets |
 | **Runtime Credentials** | Change SSID/password at runtime without reboot |
 | **AP Auto-SSID** | Generated from MAC address when no AP name is configured |
@@ -104,7 +104,7 @@ DomoticsCore-Wifi/
 
 ## Platform Notes
 
-- **ESP32**: AP and STA use separate radios. Simultaneous AP+STA works on different channels without disruption.
+- **ESP32**: one radio, shared: the AP and the station run together, on one channel. Once the station is connected, the AP moves to its network's channel; while the station searches, the AP goes unheard for a few seconds.
 - **ESP8266**: Single radio shared between AP and STA. The component handles channel synchronization by stopping the AP during STA connection, then restarting it on the STA channel.
 
 ## Examples

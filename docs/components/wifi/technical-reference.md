@@ -308,7 +308,7 @@ The reconnection system is entirely non-blocking, complying with Constitution pr
 For a device whose network is gone for good (renamed, new password, router replaced): with an SSID configured, `autoConnect` on, `enableAP` off and `rescueAPDelay` above 0, a station disconnected that long without a break, from boot or from the loss, opens the AP set up on the component beside it (`StationAndAP`): `apSSID` (the component's `DomoticsCore-XXXXXX` if empty; System gives the one made from the device name) and `apPassword`. A person nearby joins it from a phone and corrects the settings in the WebUI.
 
 - **Never an open network**: with no `apPassword`, or one under 8 characters, no AP opens and one warning is logged for the outage.
-- **Keeps trying**: the station keeps its attempts, spaced while the rescue AP is open, since an attempt moves the radio off the AP's channel: a phone on it can be cut off, and one joining it is turned away. With nobody on it, an attempt starts at most once a minute (`RESCUE_SEARCH_PERIOD_MS`, from the start of the last one), and one that fails is stopped at its timeout, so the radio stays on the AP's channel until the next one. With a phone on it, the automatic ones wait one rescue delay at most: one attempt a rescue delay is made all the same, so a phone left joined never keeps the device off its own network once it is back. Settings saved from the page are tried at once, and the AP stays open meanwhile.
+- **Keeps trying**: the station keeps its attempts, spaced while the rescue AP is open, since an attempt moves the radio off the AP's channel: a phone on it can be cut off, and one joining it can be turned away. When the network is not there, the radio is away for about 3 s, at the start of the attempt (seen on an ESP32 and an ESP32-C3, espressif32 8.0.0). With nobody on it, an attempt starts at most once a minute (`RESCUE_SEARCH_PERIOD_MS`, from the start of the last one), which makes a refused join rare, not impossible: if a phone is refused, try again. In return, a network that comes back is joined up to about a minute later. With a phone on it, the automatic ones wait one rescue delay at most: one attempt a rescue delay is made all the same, so a phone left joined never keeps the device off its own network once it is back. Settings saved from the page are tried at once, and the AP stays open meanwhile.
 - **Closes** when the station connects, with the configured settings or new ones; the next outage counts from zero.
 - **Nothing saved**: `enableAP` stays off, `autoConnect` on; a reboot finds the settings as they were. `isRescueAPOpen()` tells whether it is open.
 - **Left alone**: a permanent AP (`enableAP`), and the low-heap STA fallback. Turning `enableAP` on while the rescue AP is open makes it the permanent one.
@@ -518,7 +518,7 @@ enum class Mode   { Off, Station, AccessPoint, StationAndAP };
 
 ### ESP32
 
-- **Dual radio**: AP and STA operate on separate radios and can use different channels simultaneously.
+- **One radio, shared**: the AP and the station run together, on one channel. Once the station is connected, the AP moves to its network's channel; while the station searches, the AP goes unheard for a few seconds.
 - `updateWifiMode()` directly sets `StationAndAP` mode without needing to stop/restart the AP.
 - Higher heap availability (320KB RAM) means the constrained-heap paths are rarely triggered.
 - `WiFi.setHostname()` is the hostname API.

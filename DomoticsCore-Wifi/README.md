@@ -70,7 +70,7 @@ Integration tips:
 ## Platform Notes
 
 ### ESP32
-- AP and STA use separate radios — simultaneous AP+STA works on different channels without disruption.
+- One radio, shared: the AP and the station run together, on one channel. Once the station is connected, the AP moves to its network's channel; while the station searches, the AP goes unheard for a few seconds.
 - `updateWifiMode()` uses direct `StationAndAP` mode (no AP restart needed).
 
 ### ESP8266 — AP+STA Limitations
