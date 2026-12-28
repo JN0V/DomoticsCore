@@ -257,8 +257,8 @@ void test_rescue_keeps_trying_and_closes_when_the_network_returns(void) {
 // Given the rescue AP open with nobody on it
 // When the device keeps looking for its network
 // Then the radio is left on the AP's channel most of the time: a station
-//   attempt (a search, which takes the radio off that channel and turns a
-//   joining phone away) starts at most once a minute, and each one that
+//   attempt (a search, which takes the radio off that channel and can turn
+//   a joining phone away) starts at most once a minute, and each one that
 //   fails is stopped at its timeout.
 // Clauses:
 // - spaced: over 10 minutes, two connect() calls are 60 s apart at least,

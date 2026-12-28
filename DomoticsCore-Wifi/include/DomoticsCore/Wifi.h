@@ -926,8 +926,9 @@ public:
                 return true;
             }
             
-            // Sufficient heap: direct simultaneous AP+STA (no AP disruption).
-            // Dual-radio platforms (ESP32) can run AP and STA on different channels.
+            // Sufficient heap: direct simultaneous AP+STA (the AP is not
+            // restarted). The one radio is shared: once the station connects,
+            // the AP moves to its network's channel.
             if (freeHeap >= 10000) {
                 DLOG_I(LOG_WIFI, "Enabling STA+AP mode (heap: %u)", (unsigned)freeHeap);
                 HAL::WiFiHAL::setMode(HAL::WiFiHAL::Mode::StationAndAP);

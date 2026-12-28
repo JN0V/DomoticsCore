@@ -88,7 +88,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   them; for it, `embed_webui.py` keeps the spaces around `+` in the CSS it
   embeds, which a `calc()` needs. A request still unanswered after 1 s, as when the device is unplugged
   or off the WiFi, counts as no answer, so the banner shows about as fast
-  unplugged (7 s at most) as when the connection is refused. A slow answer is
+  unplugged (9 s at most) as when the connection is refused. A slow answer is
   still drawn when it comes, and clears the count: a request is asked anew only
   once it is 6 s old (20 s for the page's first load). A broken live stream is now dropped at
   its first error, so the page goes back to asking every 2 s instead of
