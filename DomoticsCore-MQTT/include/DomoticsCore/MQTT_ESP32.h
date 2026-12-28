@@ -16,6 +16,10 @@
 #include <WiFiClient.h>
 #include <WiFiClientSecure.h>
 #include <lwip/sockets.h>
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+#include <Network.h>
+#include <lwip/tcpip.h>
+#endif
 
 namespace DomoticsCore {
 namespace HAL {
@@ -47,6 +51,39 @@ constexpr uint32_t kTlsConnectTimeoutMs = DOMOTICS_MQTT_TLS_CONNECT_TIMEOUT_MS;
 constexpr unsigned long kTlsHandshakeTimeoutS = DOMOTICS_MQTT_TLS_HANDSHAKE_TIMEOUT_S;
 /** @brief PubSubClient's wait for CONNACK, and for each byte of a packet, over TLS (its default is 15 s). */
 constexpr uint16_t kTlsSocketTimeoutS = DOMOTICS_MQTT_TLS_SOCKET_TIMEOUT_S;
+
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+/** @brief The literal asked under the lock: parsed in place, it never reaches DNS. */
+constexpr const char* kDnsCacheCheckHost = "127.0.0.1";
+
+/**
+ * @brief Let the Arduino core clear lwIP's DNS cache under the TCP/IP core lock.
+ *
+ * On cores 3 and later, NetworkManager::hostByName() calls dns_clear_cache()
+ * with no lock the first time a name is asked after the addresses changed (the
+ * interfaces' global IPv6 state: a join, a loss, an address that comes late),
+ * before it parses or looks up the name. Run from loop()
+ * while esp_sntp's own lookup is under way, lwIP asserts in udp_new_ip_type()
+ * and the board restarts (issue #577).
+ *
+ * Asking a literal first runs that check and that clear, and nothing else: the
+ * literal is parsed before any lookup, so holding the lock cannot wait on the
+ * TCP/IP thread. The broker's own lookup, right after, then finds the state
+ * unchanged and leaves the cache alone. Every name DomoticsCore asks is the
+ * broker's, through PubSubClient::connect().
+ */
+inline void clearDnsCacheUnderLock() {
+    IPAddress ignored;
+#if LWIP_TCPIP_CORE_LOCKING
+    LOCK_TCPIP_CORE();
+    Network.hostByName(kDnsCacheCheckHost, ignored);
+    UNLOCK_TCPIP_CORE();
+#else
+    // Without core locking lwIP asserts no lock: nothing to take.
+    Network.hostByName(kDnsCacheCheckHost, ignored);
+#endif
+}
+#endif
 
 /**
  * @brief ESP32 MQTT client implementation
@@ -91,6 +128,9 @@ public:
                 uint8_t willQoS = 0,
                 bool willRetain = false,
                 const char* willMessage = nullptr) override {
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+        clearDnsCacheUnderLock();
+#endif
         if (willTopic && willMessage) {
             return client.connect(id, user, pass, willTopic, willQoS, willRetain, willMessage);
         } else if (user && pass) {
