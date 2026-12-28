@@ -2,6 +2,11 @@ class DomoticsApp {
     constructor() {
         this.pollInterval = null;
         this.sseSource = null;
+        this.sseOpening = null;  // a stream asked for, not open yet: one at most
+        this.missedUpdates = 0;  // ticks in a row with no answer; 3 shows the banner
+        this.lastStreamMessage = 0;  // Date.now() of the stream's last message or opening
+        this.currentTick = null; // the 2 s tick's own count: one miss at most
+        this.request = null;     // the poll request in flight, kept across ticks: one at most
         this.csrfToken = null;   // SEC-10: per-boot token echoed on state-changing requests
         this.uiSchema = [];
         this.isEditingDeviceName = false;
@@ -68,14 +73,15 @@ class DomoticsApp {
         return resp;
     }
 
-    async loadUISchema() {
+    async loadUISchema(signal) {
         try {
             // Fetch schema through the polling endpoint to reuse the same TCP connection
-            const response = await fetch(`/api/ui/updates?schema=1&t=${Date.now()}`);
+            const response = await fetch(`/api/ui/updates?schema=1&t=${Date.now()}`, { signal });
             if (!response.ok) {
                 throw new Error(`HTTP error! status: ${response.status}`);
             }
             this.uiSchema = await response.json();
+            this.markReachable();
             
             // Apply theme and primary color from webui_settings
             const webuiSettings = this.uiSchema.find(ctx => ctx.contextId === 'webui_settings');
@@ -95,8 +101,9 @@ class DomoticsApp {
             this.injectCustomScripts();
         } catch (error) {
             console.error('Failed to load UI schema:', error);
-            // You could render an error message to the user here
+            return false;
         }
+        return true;
     }
 
     renderUI() {
@@ -518,74 +525,204 @@ class DomoticsApp {
     startPolling() {
         if (this.pollInterval) return;
         console.log('[DC] Polling started (2s interval)');
-        this.pollInterval = setInterval(async () => {
-            try {
-                // If schema not loaded yet, fetch it first via the same endpoint
-                if (this.uiSchema.length === 0) {
-                    console.log('[DC] Loading schema via poll endpoint...');
-                    await this.loadUISchema();
-                    if (this.uiSchema.length > 0) {
-                        try {
-                            this.applyThemeFromSchema();
-                            this.renderUI();
-                        } catch(e) {
-                            console.error('renderUI failed:', e);
-                        }
-                    }
-                    return; // Skip normal poll this tick, schema response is enough
-                }
-                // If SSE is active, no need to poll for updates
-                if (this.sseSource) return;
-                const resp = await fetch('/api/ui/updates');
-                if (resp.ok) {
-                    const data = await resp.json();
-                    // Check for SSE upgrade hint from server
-                    if (data._sse && !this.sseSource) {
-                        this.connectSSE(data._sse);
-                    }
-                    this.handleWebSocketMessage(data);
-                }
-            } catch (e) {
-                // Network error, retry next interval
+        this.pollInterval = setInterval(() => this.pollTick(), 2000);
+    }
+
+    // One 2 s tick: one missed update at most, and one request in flight at
+    // most. A device unplugged or off the WiFi refuses nothing: its request
+    // hangs until the browser gives up, minutes later. So a tick with no
+    // answer after 1 s counts its miss then. A busy device may answer later
+    // than the tick: its request is kept through the next ticks, each of them
+    // counting its own miss at 1 s, and the answer that comes is drawn and
+    // puts the count back to 0. Only a request older than its limit (3 ticks,
+    // 6 s, for an update; 10 ticks, 20 s, for the schema, which can be large)
+    // is dropped, and that tick asks anew.
+    pollTick() {
+        this.closeTick();
+        const tick = { counted: false, late: null };
+        this.currentTick = tick;
+        const pending = this.request;
+        if (pending) {
+            if (++pending.ticks < pending.limit) {
+                tick.late = setTimeout(() => this.missTick(tick), 1000);
+                return Promise.resolve();
             }
-        }, 2000);
+            this.request = null;
+            pending.ctrl.abort();
+        }
+        const schema = this.uiSchema.length === 0;
+        // On the live stream the tick asks nothing while the stream
+        // speaks. A device unplugged or off the WiFi breaks nothing:
+        // the stream stays open and silent. So a tick with no stream
+        // message in the last 2 s counts a miss, and the one that
+        // would be the third asks the device itself: the stream's
+        // own period (wsUpdateInterval, 5 s by default) may be longer.
+        if (!schema && this.sseSource) {
+            if (Date.now() - this.lastStreamMessage <= 2000) return Promise.resolve();
+            if (this.missedUpdates < 2) {
+                this.missTick(tick);
+                return Promise.resolve();
+            }
+        }
+        tick.late = setTimeout(() => this.missTick(tick), 1000);
+        const req = { ctrl: new AbortController(), ticks: 0, limit: schema ? 10 : 3 };
+        this.request = req;
+        req.done = (schema ? this.pollSchema(req) : this.pollUpdates(req))
+            .catch(() => {
+                // Network error: no update. Dropped (too old, or a pause): its
+                // ticks already counted what they owed, or nothing.
+                if (!req.ctrl.signal.aborted) this.missTick(this.currentTick);
+            })
+            .finally(() => {
+                if (this.request === req) this.request = null;
+            });
+        return req.done;
+    }
+
+    // If schema not loaded yet, fetch it first via the same endpoint; that
+    // answer is the tick's update.
+    async pollSchema(req) {
+        console.log('[DC] Loading schema via poll endpoint...');
+        if (!await this.loadUISchema(req.ctrl.signal)) {
+            if (!req.ctrl.signal.aborted) this.missTick(this.currentTick);
+            return;
+        }
+        this.answered();
+        try {
+            this.applyThemeFromSchema();
+            this.renderUI();
+        } catch(e) {
+            console.error('renderUI failed:', e);
+        }
+    }
+
+    async pollUpdates(req) {
+        const resp = await fetch('/api/ui/updates', { signal: req.ctrl.signal });
+        if (!resp.ok) {
+            this.missTick(this.currentTick);   // a 500 or 503 is no update either
+            return;
+        }
+        const data = await resp.json();
+        // Back after the banner while a stream was open or opening: that
+        // stream is a dead connection; drop it, take a new one from `_sse`.
+        if (this.missedUpdates >= 3) this.stopSSE();
+        this.answered();
+        // Check for SSE upgrade hint from server
+        if (data._sse) this.connectSSE(data._sse);
+        this.handleWebSocketMessage(data);
+    }
+
+    // An answer came: the tick it came in owes no miss any more.
+    answered() {
+        const tick = this.currentTick;
+        if (tick) {
+            tick.counted = true;
+            clearTimeout(tick.late);
+        }
+        this.markReachable();
+    }
+
+    // Counts the tick's miss, once.
+    missTick(tick) {
+        if (!tick || tick.counted) return;
+        tick.counted = true;
+        clearTimeout(tick.late);
+        this.markMissed();
+    }
+
+    // Ends the tick's accounting: its miss, if due, was counted at 1 s.
+    closeTick() {
+        const tick = this.currentTick;
+        if (!tick) return;
+        this.currentTick = null;
+        clearTimeout(tick.late);
+        tick.counted = true;
+    }
+
+    // A pause (a save, stopPolling): the request in flight is dropped and
+    // the tick cut short counts nothing.
+    endTick() {
+        this.closeTick();
+        const req = this.request;
+        if (!req) return;
+        this.request = null;
+        req.ctrl.abort();
+    }
+
+    // One tick got no update. A single lost request on WiFi is common, so the
+    // banner waits for three in a row (6 s at the 2 s tick).
+    markMissed() {
+        this.missedUpdates++;
+        if (this.missedUpdates >= 3) this.setUnreachable(true);
+    }
+
+    // An update arrived: the count starts over and the banner goes.
+    markReachable() {
+        this.missedUpdates = 0;
+        this.setUnreachable(false);
+    }
+
+    setUnreachable(on) {
+        document.body.classList.toggle('unreachable', on);
+        const banner = document.getElementById('connectionBanner');
+        if (!banner) return;
+        const text = on ? 'Device unreachable \u2014 retrying\u2026' : '';
+        // Only on a change, so the live region is announced once.
+        if (banner.textContent !== text) banner.textContent = text;
     }
 
     stopPolling() {
         if (this.pollInterval) {
             clearInterval(this.pollInterval);
             this.pollInterval = null;
+            this.endTick();
             console.log('[DC] Polling stopped');
         }
     }
 
+    // One stream at most per page: an `_sse` hint that arrives while a
+    // stream is open or still opening opens nothing. Several answers can
+    // arrive together, as when the device comes back.
     connectSSE(url) {
-        if (this.sseSource) return;
+        if (this.sseSource || this.sseOpening) return;
         console.log('[DC] Connecting SSE to', url);
         const es = new EventSource(url);
+        this.sseOpening = es;
         es.addEventListener('message', (event) => {
             try {
                 const data = JSON.parse(event.data);
+                this.lastStreamMessage = Date.now();
+                this.markReachable();
                 this.handleWebSocketMessage(data);
             } catch (e) {
                 console.error('[DC] SSE parse error:', e);
             }
         });
         es.addEventListener('open', () => {
+            if (this.sseOpening !== es) return;   // dropped while opening
             console.log('[DC] SSE connected — stopping polling');
+            this.sseOpening = null;
             this.sseSource = es;
+            this.lastStreamMessage = Date.now();
             // Keep pollInterval alive but it will skip updates (sseSource check)
         });
+        // Any error drops the stream: the 2 s tick asks again, counts the
+        // updates that get no answer, and takes a stream back from an answer
+        // carrying `_sse`. An EventSource left to reconnect on its own would
+        // keep the tick silent while nothing arrives.
         es.addEventListener('error', () => {
-            if (es.readyState === EventSource.CLOSED) {
-                console.log('[DC] SSE closed — falling back to polling');
-                this.sseSource = null;
-                es.close();
-            }
+            console.log('[DC] SSE error — falling back to polling');
+            es.close();
+            if (this.sseSource === es) this.sseSource = null;
+            if (this.sseOpening === es) this.sseOpening = null;
         });
     }
 
     stopSSE() {
+        if (this.sseOpening) {
+            this.sseOpening.close();
+            this.sseOpening = null;
+        }
         if (this.sseSource) {
             this.sseSource.close();
             this.sseSource = null;

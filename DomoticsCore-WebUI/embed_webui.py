@@ -144,8 +144,10 @@ def minify_css(content: str) -> str:
     """
     # Remove comments
     content = re.sub(r'/\*.*?\*/', '', content, flags=re.DOTALL)
-    # Remove whitespace around symbols
-    content = re.sub(r'\s*([{};:,>~+])\s*', r'\1', content)
+    # Remove whitespace around symbols. Not around '+': in calc() its spaces
+    # are required ("calc(a+b)" is invalid and dropped by the browser), and
+    # a selector's "a + b" stays valid with them.
+    content = re.sub(r'\s*([{};:,>~])\s*', r'\1', content)
     # Collapse whitespace
     content = re.sub(r'\s+', ' ', content)
     # Remove space before {
