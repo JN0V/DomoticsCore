@@ -104,7 +104,7 @@ DomoticsCore-Wifi/
 
 ## Platform Notes
 
-- **ESP32**: AP and STA use separate radios. Simultaneous AP+STA works on different channels without disruption.
+- **ESP32**: one radio, shared: the AP and the station run together, on one channel. Once the station is connected, the AP moves to its network's channel; while the station searches, the AP goes unheard for a few seconds.
 - **ESP8266**: Single radio shared between AP and STA. The component handles channel synchronization by stopping the AP during STA connection, then restarting it on the STA channel.
 
 ## Examples

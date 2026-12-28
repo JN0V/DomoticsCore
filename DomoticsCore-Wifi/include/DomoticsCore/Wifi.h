@@ -122,11 +122,11 @@ private:
     // While the rescue AP is open with nobody on it, a station attempt (a
     // search: the radio leaves the AP's channel for it, and a phone joining
     // then can be turned away) starts at most once in this long, from the
-    // start of the last one. The search is over in about 3 s (ESP32 and
-    // ESP32-C3, espressif32 8.0.0) and the radio is then back on the AP's
-    // channel by itself: the spacing alone makes the refusals rare. A
-    // returning network is still found within this period and one attempt's
-    // timeout.
+    // start of the last one. A search that finds no network is over in
+    // about 3 s (ESP32 and ESP32-C3, espressif32 8.0.0) and the radio is
+    // then back on the AP's channel by itself: the spacing alone makes the
+    // refusals rare. A returning network is still found within this period
+    // and one attempt's timeout.
     static constexpr uint32_t RESCUE_SEARCH_PERIOD_MS = 60000;
     String lastAttemptSsid_;                 // the name and password of that attempt
     String lastAttemptPassword_;
@@ -350,7 +350,7 @@ public:
         
         // Handle reconnection attempts. An attempt moves the radio off the
         // rescue AP's channel: a phone on the AP can be cut off, and one
-        // joining it is turned away. So while the rescue AP is open the
+        // joining it can be turned away. So while the rescue AP is open the
         // automatic ones are spaced (rescueAPHoldsSearch()): with a phone on
         // it, one a rescue delay, so a phone that stays joined never keeps
         // the device off its own network; with nobody on it, one a
