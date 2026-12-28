@@ -31,9 +31,37 @@ function pageHtml() {
     return html.replace(scripts[0], '');
 }
 
+// A stand-in for the browser's EventSource, which jsdom lacks: a test opens,
+// sends on and breaks the stream by hand.
+function fakeEventSource(sources) {
+    return class FakeEventSource {
+        static CONNECTING = 0; static OPEN = 1; static CLOSED = 2;
+        constructor(url) {
+            this.url = String(url);
+            this.readyState = FakeEventSource.CONNECTING;
+            this.listeners = {};
+            sources.push(this);
+        }
+        addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+        close() { this.readyState = FakeEventSource.CLOSED; }
+        emit(type, event = {}) { (this.listeners[type] || []).forEach(fn => fn(event)); }
+        open() { this.readyState = FakeEventSource.OPEN; this.emit('open'); }
+        send(data) { this.emit('message', { data: JSON.stringify(data) }); }
+        // A browser reports a dropped stream as an error and, unless closed,
+        // tries again on its own: readyState goes back to CONNECTING.
+        fail() { this.readyState = FakeEventSource.CONNECTING; this.emit('error'); }
+    };
+}
+
 // routes: { prefix: reply | [reply, ...] | (url, opts) => reply }, longest prefix
-// wins; an array is consumed one reply per call. reply: { status, body }.
-function makeApp({ routes = {} } = {}) {
+// wins; an array is consumed one reply per call. reply: { status, body }; a
+// function that throws plays a device that refuses the connection, and a
+// reply that is a promise is waited on: `hang()`, one that never settles,
+// plays a device unplugged. A request aborted by its `signal` rejects with an
+// AbortError, as in a browser.
+// heldTicks: setInterval only records its callback; env.tick() runs it once
+// and waits for it, so a test steps the 2 s poll without waiting 2 s.
+function makeApp({ routes = {}, heldTicks = false } = {}) {
     const errors = [];
     const vc = new VirtualConsole();
     vc.on('jsdomError', e => errors.push(e));
@@ -49,6 +77,15 @@ function makeApp({ routes = {} } = {}) {
         let reply = key ? routes[key] : { status: 404, body: {} };
         if (typeof reply === 'function') reply = reply(url, opts);
         else if (Array.isArray(reply)) reply = reply.length > 1 ? reply.shift() : reply[0];
+        if (reply && typeof reply.then === 'function') {
+            const signal = opts.signal;
+            reply = await new Promise((resolve, reject) => {
+                const abort = () => reject(new window.DOMException('aborted', 'AbortError'));
+                if (signal && signal.aborted) return abort();
+                if (signal) signal.addEventListener('abort', abort, { once: true });
+                reply.then(resolve, reject);
+            });
+        }
         const status = reply.status || 200;
         const body = reply.body === undefined ? {} : reply.body;
         return {
@@ -58,12 +95,23 @@ function makeApp({ routes = {} } = {}) {
             text: async () => JSON.stringify(body),
         };
     };
+    const sources = [];
+    window.EventSource = fakeEventSource(sources);
+    let held = null;
+    if (heldTicks) {
+        window.setInterval = fn => { held = fn; return 1; };
+        window.clearInterval = () => { held = null; };
+    }
+    const tick = async () => {
+        if (!held) throw new Error('no poll tick running');
+        await held();
+    };
     window.console.log = () => {};
     window.console.warn = () => {};
 
     window.eval(appSource() + '\nwindow.TestApp = class extends DomoticsApp { init() {} };');
     const app = new window.TestApp();
-    return { app, window, document: window.document, calls, errors };
+    return { app, window, document: window.document, calls, errors, sources, tick };
 }
 
 // A settings context the way the device serializes one.
@@ -93,4 +141,7 @@ function personTypes(el, text) {
     personEvent(el, 'change');
 }
 
-module.exports = { makeApp, settingsContext, closeAll, personEvent, personTypes };
+// A device that accepts the request and never answers.
+const hang = () => new Promise(() => {});
+
+module.exports = { hang, makeApp, settingsContext, closeAll, personEvent, personTypes };

@@ -13,6 +13,7 @@
   --info-color: #17a2b8;
   --footer-height: 50px;
   --header-height: 80px;
+  --banner-height: 0px;   /* the connection banner's; set while it shows */
 }
 
 /* Light theme overrides */
@@ -120,8 +121,8 @@ body {
 /* Layout */
 .content-wrapper {
   display: flex;
-  margin-top: var(--header-height);
-  height: calc(100vh - var(--header-height) - var(--footer-height));
+  margin-top: calc(var(--header-height) + var(--banner-height));
+  height: calc(100vh - var(--header-height) - var(--banner-height) - var(--footer-height));
 }
 
 .sidebar {
@@ -130,8 +131,8 @@ body {
   width: 250px;
   position: fixed;
   left: -250px;
-  top: var(--header-height);
-  height: calc(100vh - var(--header-height) - var(--footer-height));
+  top: calc(var(--header-height) + var(--banner-height));
+  height: calc(100vh - var(--header-height) - var(--banner-height) - var(--footer-height));
   transition: left 0.3s ease;
   z-index: 99;
   overflow-y: auto;
@@ -171,6 +172,32 @@ body {
 }
 
 @media (min-width: 768px) { .main-content { margin-left: 0px; } }
+
+/* Shown under the header while the device does not answer; empty (and
+   unseen) otherwise, but kept in the page so its text is announced. While it
+   shows, the page and the menu under it move down by its height, so it
+   hides neither the section's title nor the first menu entry. */
+body.unreachable { --banner-height: 2.25rem; }
+.connection-banner {
+  position: fixed;
+  top: var(--header-height);
+  left: 0;
+  right: 0;
+  z-index: 100;
+  height: var(--banner-height);
+  line-height: var(--banner-height);
+  padding: 0 1rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: center;
+  font-weight: 500;
+}
+.connection-banner:not(:empty) {
+  background-color: var(--warning-color);
+  color: black;
+}
+body.unreachable .main-content { opacity: 0.6; }
 
 .content-section { display: none; }
 .content-section.active { display: block; }
