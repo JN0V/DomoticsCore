@@ -277,13 +277,16 @@ body.unreachable .main-content { opacity: 0.6; }
 }
 .components-card .comp-row {
   display: grid;
-  grid-template-columns: 1fr auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   padding: 0.5rem 0.25rem;
   border-bottom: 1px dashed var(--border-color);
 }
 .components-card .comp-row:last-child { border-bottom: none; }
-.components-card .comp-name { font-weight: 600; }
+/* A component's name gives way to its badge and switch at every width: its
+   column shrinks under a long name with no space, which wraps anywhere (never
+   cut with an ellipsis), so every badge and switch stays in the card. */
+.components-card .comp-name { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .components-card .comp-version { color: var(--text-secondary); font-weight: 400; margin-left: 0.35rem; font-size: 0.9em; }
 .components-card .comp-status { text-align: right; padding-right: 0.75rem; }
 /* The Enabled badge stays whole on one line at every width: `.field-value`
@@ -616,10 +619,6 @@ input:checked + .slider:before {
   .field-row input[type="password"],
   .field-row select,
   .field-row input[type="range"] { min-width: 0; max-width: 60%; }
-  /* A component's row: the badge (kept whole above) and the switch stay in
-     the card; the component's name is the one that wraps. */
-  .components-card .comp-row { grid-template-columns: minmax(0, 1fr) auto auto; }
-  .components-card .comp-name { min-width: 0; overflow-wrap: anywhere; }
   /* The file row shrinks with its card: the file's name is cut short. */
   .file-upload-container,
   .file-name { min-width: 0; }
