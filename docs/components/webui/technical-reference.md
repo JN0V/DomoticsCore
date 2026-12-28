@@ -1,7 +1,7 @@
 <!-- workline
 sources: [DomoticsCore-WebUI/include/DomoticsCore/BaseWebUIComponents.h, DomoticsCore-WebUI/include/DomoticsCore/IWebUIProvider.h, DomoticsCore-WebUI/include/DomoticsCore/WebUI.h, DomoticsCore-WebUI/include/DomoticsCore/WebUI/DeclaredApiHandler.h, DomoticsCore-WebUI/include/DomoticsCore/WebUI/ProviderRegistry.h, DomoticsCore-WebUI/include/DomoticsCore/WebUI/StreamingContextSerializer.h, DomoticsCore-WebUI/include/DomoticsCore/WebUI/WebResponse_HAL.h, DomoticsCore-WebUI/include/DomoticsCore/WebUI/WebServerManager.h, DomoticsCore-WebUI/include/DomoticsCore/WebUI/WebSocketHandler.h, DomoticsCore-WebUI/include/DomoticsCore/WebUI/WebUIConfig.h, DomoticsCore-WebUI/include/DomoticsCore/WebUI_ESP32.h, DomoticsCore-WebUI/include/DomoticsCore/WebUI_ESP8266.h, DomoticsCore-WebUI/include/DomoticsCore/WebUI_HAL.h, DomoticsCore-WebUI/include/DomoticsCore/WebUI_Stub.h]
 checked: 30ce588
-judged: 3d44cff
+judged: a038aa3
 verified: agent:documentalist
 -->
 # DomoticsCore-WebUI -- Technical Reference
@@ -701,7 +701,7 @@ The following files exceed the Constitution VII 800-line file size limit. These 
 | File | Lines | Status |
 |------|-------|--------|
 | `WebUI.h` | 892 | Planned split into smaller units (server setup, API routes, self-provider) |
-| `StreamingContextSerializer.h` | 777 | Planned split (state machine is inherently sequential, but field sub-states could be extracted) |
+| `StreamingContextSerializer.h` | 789 | Planned split (state machine is inherently sequential, but field sub-states could be extracted) |
 | `Wifi.h` | 881 | Belongs to DomoticsCore-Wifi; tracked here as cross-component awareness per Constitution VII |
 
 These deviations are accepted under Constitution VII's roadmap provision. Refactoring is planned but deferred to avoid destabilizing the streaming serializer's pause/resume logic and the tightly coupled WebUI server setup.
