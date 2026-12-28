@@ -187,6 +187,122 @@ void test_a_stored_delay_outlives_a_reboot_with_the_network_in_code(void) {
     HAL::RAMOnlyStorage::persistAcrossInstancesForTest = false;
 }
 
+// A device already installed: the WiFi card saved from the page before the
+// update, in the namespace the System below opens. The network, the station
+// on, the AP off, its name and password saved empty; no delay stored.
+static void storeInstalledWifiCard(const char* ns, const char* apPassword) {
+    Core core;
+    Components::StorageConfig sc;
+    sc.namespace_name = ns;
+    auto sPtr = std::make_unique<Components::StorageComponent>(sc);
+    Components::StorageComponent* storage = sPtr.get();
+    core.addComponent(std::move(sPtr));
+    core.begin();
+    storage->putString("wifi_ssid", "Net");
+    storage->putString("wifi_pass", "pw");
+    storage->putBool("wifi_autocon", true);
+    storage->putBool("wifi_ap_en", false);
+    storage->putString("wifi_ap_ssid", "");
+    storage->putString("wifi_ap_pass", apPassword);
+}
+
+// The updated firmware: no network in the code, the AP password given,
+// and a rescue delay of 5 minutes.
+static SystemConfig updatedFirmware(const char* apPassword) {
+    SystemConfig cfg = SystemConfig::minimal();
+    cfg.deviceName = "Kitchen";
+    cfg.wifiAPPassword = apPassword;
+    cfg.wifiRescueAPDelay = 5 * 60000UL;
+    cfg.enableStorage = true;
+    cfg.storageNamespace = "rescueupd";
+    return cfg;
+}
+
+// Installed device
+// Given a stored WiFi card (network "Net") whose AP password was saved
+//   empty, and a firmware with the AP password "rescuepw1" and a rescue
+//   delay of 5 minutes
+// When the device boots and the WiFi stays lost for 6 minutes
+// Then the rescue AP opens, with the password "rescuepw1".
+// Clauses:
+// - the stored card, AP password empty: storeInstalledWifiCard(ns, "")
+//   before the boot, the key present and empty
+// - the firmware's password and delay: updatedFirmware("rescuepw1")
+// - the WiFi lost: the stub never connects (resetWifiStateForTest)
+// - the rescue AP opens: isRescueAPOpen() and the stub's AP up
+// - with "rescuepw1": the component's AP password is "rescuepw1", and the
+//   AP was not started open (lastAPPasswordWasNull false)
+// - the stored network is the one booted: ssid "Net"
+// Cheapest wrong change: open the AP with no password -> the password
+//   assertions fail; leave the stored empty password -> no AP opens.
+void test_an_installed_device_opens_the_rescue_ap_with_the_firmware_s_password(void) {
+    HAL::RAMOnlyStorage::persistAcrossInstancesForTest = true;
+    HAL::RAMOnlyStorage::forgetPersistedForTest();
+    storeInstalledWifiCard("rescueupd", "");
+
+    HAL::Platform::setMillisForTest(0);
+    HAL::WiFiImpl::setStartAPResultForTest(true);
+    {
+        System sys(updatedFirmware("rescuepw1"));
+        TEST_ASSERT_TRUE(sys.begin());
+        for (int s = 0; s < 6 * 60; ++s) {
+            HAL::Platform::advanceMillisForTest(1000);
+            sys.loop();
+        }
+        const bool open = sys.getWiFi()->isRescueAPOpen();
+        const bool active = HAL::WiFiImpl::stubWifiState().apActive;
+        const bool openNetwork = HAL::WiFiImpl::stubWifiState().lastAPPasswordWasNull;
+        const String apPassword = sys.getWiFi()->getConfig().apPassword;
+        const String ssid = sys.getWiFi()->getConfig().ssid;
+        HAL::RAMOnlyStorage::forgetPersistedForTest();
+        HAL::RAMOnlyStorage::persistAcrossInstancesForTest = false;
+
+        TEST_ASSERT_TRUE_MESSAGE(open, "no rescue AP after the WiFi was lost past the delay");
+        TEST_ASSERT_TRUE(active);
+        TEST_ASSERT_EQUAL_STRING("rescuepw1", apPassword.c_str());
+        TEST_ASSERT_FALSE(openNetwork);
+        TEST_ASSERT_EQUAL_STRING("Net", ssid.c_str());
+    }
+}
+
+// No password anywhere (kept as today)
+// Given a stored WiFi card whose AP password was saved empty, and a
+//   firmware with no AP password and a rescue delay of 5 minutes
+// When the device boots and the WiFi stays lost for 6 minutes
+// Then the rescue AP stays closed.
+// Clauses:
+// - empty stored password: storeInstalledWifiCard(ns, "")
+// - none in the firmware: updatedFirmware("")
+// - the WiFi lost past the delay: 6 minutes of loop, never connected
+// - stays closed: isRescueAPOpen() false and the stub's AP down
+// Cheapest wrong change: open the rescue AP as an open network when no
+//   password is set -> both assertions fail.
+void test_no_ap_password_anywhere_keeps_the_rescue_ap_closed(void) {
+    HAL::RAMOnlyStorage::persistAcrossInstancesForTest = true;
+    HAL::RAMOnlyStorage::forgetPersistedForTest();
+    storeInstalledWifiCard("rescueupd", "");
+
+    HAL::Platform::setMillisForTest(0);
+    HAL::WiFiImpl::setStartAPResultForTest(true);
+    {
+        System sys(updatedFirmware(""));
+        TEST_ASSERT_TRUE(sys.begin());
+        for (int s = 0; s < 6 * 60; ++s) {
+            HAL::Platform::advanceMillisForTest(1000);
+            sys.loop();
+        }
+        const bool open = sys.getWiFi()->isRescueAPOpen();
+        const bool active = HAL::WiFiImpl::stubWifiState().apActive;
+        const String ssid = sys.getWiFi()->getConfig().ssid;
+        HAL::RAMOnlyStorage::forgetPersistedForTest();
+        HAL::RAMOnlyStorage::persistAcrossInstancesForTest = false;
+
+        TEST_ASSERT_FALSE_MESSAGE(open, "a rescue AP opened with no password anywhere");
+        TEST_ASSERT_FALSE(active);
+        TEST_ASSERT_EQUAL_STRING("Net", ssid.c_str());
+    }
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_the_stored_delay_is_loaded);
@@ -198,5 +314,7 @@ int main(int, char**) {
     RUN_TEST(test_a_delay_set_later_finds_the_code_s_ap_password);
     RUN_TEST(test_no_ap_password_leaves_the_component_alone);
     RUN_TEST(test_a_stored_delay_outlives_a_reboot_with_the_network_in_code);
+    RUN_TEST(test_an_installed_device_opens_the_rescue_ap_with_the_firmware_s_password);
+    RUN_TEST(test_no_ap_password_anywhere_keeps_the_rescue_ap_closed);
     return UNITY_END();
 }
