@@ -8,10 +8,12 @@
  * WiFiClientSecure.h and PubSubClient.h beside this file stand for the
  * Arduino core's and the library's, and write here each limit they are given,
  * as the value and the unit the real call takes. A value of -1 is a call
- * never made.
+ * never made. The fake Network.h and lwip/tcpip.h write the order of the name
+ * lookups and of lwIP's core lock around a connect (issue #577).
  */
 
 #include <cstdint>
+#include <string>
 
 namespace esp32_fakes {
 
@@ -27,6 +29,11 @@ struct Calls {
     // PubSubClient::setSocketTimeout(seconds), the wait for CONNACK.
     long socketTimeoutSeconds = -1;
     const char* caCert = nullptr;
+    // lwIP's core lock: how deep it is held now (fake lwip/tcpip.h).
+    int coreLockDepth = 0;
+    // In order: "lock ", "unlock ", "hostByName(<name>,locked|unlocked) "
+    // (fake Network.h, cores 3 and 4) and "connect " (fake PubSubClient.h).
+    std::string trace;
 };
 
 inline Calls calls;

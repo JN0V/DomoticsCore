@@ -9,9 +9,9 @@
 class PubSubClient {
 public:
     explicit PubSubClient(Client& client) : client_(&client) {}
-    bool connect(const char*) { return false; }
-    bool connect(const char*, const char*, const char*) { return false; }
-    bool connect(const char*, const char*, const char*, const char*, uint8_t, bool, const char*) { return false; }
+    bool connect(const char*) { return traceConnect(); }
+    bool connect(const char*, const char*, const char*) { return traceConnect(); }
+    bool connect(const char*, const char*, const char*, const char*, uint8_t, bool, const char*) { return traceConnect(); }
     void disconnect() {}
     bool loop() { return false; }
     bool publish(const char*, const uint8_t*, unsigned int, bool) { return false; }
@@ -30,6 +30,11 @@ public:
     bool connected() { return false; }
 
 private:
+    // The real one asks the broker's name here, through the core's hostByName().
+    bool traceConnect() {
+        esp32_fakes::calls.trace += "connect ";
+        return false;
+    }
     Client* client_;
     uint16_t bufferSize_ = 256;
 };
