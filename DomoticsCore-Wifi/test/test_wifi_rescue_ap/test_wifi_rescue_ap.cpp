@@ -22,6 +22,7 @@
 #include <DomoticsCore/Wifi.h>
 #include <DomoticsCore/WifiWebUI.h>
 
+#include <cstdio>
 #include <map>
 #include <memory>
 #include <vector>
@@ -252,6 +253,78 @@ void test_rescue_keeps_trying_and_closes_when_the_network_returns(void) {
     TEST_ASSERT_EQUAL_UINT(0, HAL::Platform::restartCountForTest);
 }
 
+// Joining during a search (#555)
+// Given the rescue AP open with nobody on it
+// When the device keeps looking for its network
+// Then the radio is left on the AP's channel most of the time: a station
+//   attempt (a search, which takes the radio off that channel and turns a
+//   joining phone away) starts at most once a minute, and each one that
+//   fails is stopped at its timeout.
+// Clauses:
+// - spaced: over 10 minutes, two connect() calls are 60 s apart at least,
+//   and there are 9 at least (it keeps trying, as today)
+// - stopped: each failed attempt is followed by disconnect() within its
+//   15 s timeout and a second, and nothing else touches the station
+//   until the next one -> searching at most 16 s of every 60 s
+// - the AP stays: up at every second, no stopAP, no new startAP
+// - before the AP: attempts are as frequent as today, one at least every
+//   25 s through the first minutes of the outage.
+// Cheapest wrong change: keep attempting every reconnect interval beside
+// the AP -> two attempts 20 s apart.
+void test_rescue_searches_at_most_once_a_minute(void) {
+    buildDevice(TEN_MINUTES, "rescuepw1");
+    connectThenLose();
+    const auto& st = HAL::WiFiImpl::stubWifiState();
+
+    unsigned connects = st.connectCalls;
+    runFor(120000);
+    TEST_ASSERT_GREATER_OR_EQUAL_UINT_MESSAGE(connects + 5, st.connectCalls,
+                                              "attempts before the rescue AP were spaced too");
+
+    runFor(TEN_MINUTES - 120000 + 20000);
+    TEST_ASSERT_TRUE_MESSAGE(apUp(), "the rescue AP did not open after the delay");
+    HAL::WiFiImpl::setAPStationCountForTest(0);
+    const unsigned stopBefore = st.stopAPCalls;
+    const unsigned startBefore = st.startAPCalls;
+
+    connects = st.connectCalls;
+    unsigned disconnects = st.disconnectCalls;
+    int lastConnectAt = -1;
+    int searchingSince = -1;
+    unsigned attempts = 0;
+    for (int s = 1; s <= 600; ++s) {
+        HAL::Platform::advanceMillisForTest(1000);
+        testCore->loop();
+        TEST_ASSERT_TRUE_MESSAGE(apUp(), "the rescue AP closed while the device searched");
+        if (st.disconnectCalls != disconnects) {
+            disconnects = st.disconnectCalls;
+            TEST_ASSERT_TRUE_MESSAGE(searchingSince >= 0 || lastConnectAt < 0,
+                                     "a disconnect with no search to stop");
+            searchingSince = -1;
+        }
+        if (st.connectCalls != connects) {
+            TEST_ASSERT_EQUAL_UINT(connects + 1, st.connectCalls);
+            connects = st.connectCalls;
+            if (lastConnectAt >= 0) {
+                char msg[64];
+                snprintf(msg, sizeof msg, "two searches %d s apart beside the rescue AP", s - lastConnectAt);
+                TEST_ASSERT_TRUE_MESSAGE(s - lastConnectAt >= 60, msg);
+            }
+            TEST_ASSERT_EQUAL_STRING("Net", st.lastConnectSSID.c_str());
+            lastConnectAt = s;
+            searchingSince = s;
+            ++attempts;
+        }
+        if (searchingSince >= 0) {
+            TEST_ASSERT_TRUE_MESSAGE(s - searchingSince <= 16, "a failed search was not stopped at its timeout");
+        }
+    }
+    TEST_ASSERT_GREATER_OR_EQUAL_UINT_MESSAGE(9, attempts, "the device stopped looking for its network");
+    TEST_ASSERT_EQUAL_UINT(stopBefore, st.stopAPCalls);
+    TEST_ASSERT_EQUAL_UINT(startBefore, st.startAPCalls);
+    TEST_ASSERT_EQUAL_UINT(0, HAL::Platform::restartCountForTest);
+}
+
 // Person at work
 // Given a phone is connected to the rescue AP
 // When a reconnection attempt is due
@@ -429,6 +502,7 @@ int main(int, char**) {
     RUN_TEST(test_short_outage_opens_nothing_and_restarts_the_count);
     RUN_TEST(test_rescue_opens_when_never_connected_since_boot);
     RUN_TEST(test_rescue_keeps_trying_and_closes_when_the_network_returns);
+    RUN_TEST(test_rescue_searches_at_most_once_a_minute);
     RUN_TEST(test_rescue_does_not_cut_off_a_connected_phone);
     RUN_TEST(test_new_settings_are_stored_and_the_rescue_ap_closes);
     RUN_TEST(test_the_outage_stores_nothing);

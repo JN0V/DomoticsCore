@@ -119,6 +119,13 @@ private:
     bool rescueWarned_ = false;              // the "no valid AP password" warning, once an outage
     bool rescueAttemptDue_ = false;          // new settings saved through the rescue AP: try them now
     uint32_t lastAttemptAt_ = 0;             // when the last station attempt started (getMillis)
+    // While the rescue AP is open with nobody on it, a station attempt (a
+    // search: the radio leaves the AP's channel for it, and a phone joining
+    // then is turned away) starts at most once in this long, from the start
+    // of the last one; an attempt that fails is stopped, so the radio stays
+    // on the AP's channel until the next one. A returning network is still
+    // found within this period and one attempt's timeout.
+    static constexpr uint32_t RESCUE_SEARCH_PERIOD_MS = 60000;
     String lastAttemptSsid_;                 // the name and password of that attempt
     String lastAttemptPassword_;
 
@@ -332,23 +339,28 @@ public:
                     DLOG_E(LOG_WIFI, "Wifi connection timeout - status: %d", HAL::WiFiHAL::getRawStatus());
                     setStatus(ComponentStatus::TimeoutError);
                     emit(WifiEvents::EVENT_STA_CONNECTED, false);
+                    // Beside the rescue AP, the station stops searching until
+                    // its next attempt: the radio stays on the AP's channel.
+                    if (rescueAPOpen_) HAL::WiFiHAL::disconnect();
                 }
             }
         }
         
-        // Handle reconnection attempts. While a phone is on the rescue AP the
-        // automatic ones wait: an attempt moves the radio off the AP's channel
-        // and can cut the phone off while it edits the settings. The wait is
-        // capped: one attempt a rescue delay all the same, so a phone that
-        // stays joined never keeps the device off its own network. Settings
-        // saved through the page are tried at once.
+        // Handle reconnection attempts. An attempt moves the radio off the
+        // rescue AP's channel: a phone on the AP can be cut off, and one
+        // joining it is turned away. So while the rescue AP is open the
+        // automatic ones are spaced (rescueAPHoldsSearch()): with a phone on
+        // it, one a rescue delay, so a phone that stays joined never keeps
+        // the device off its own network; with nobody on it, one a
+        // RESCUE_SEARCH_PERIOD_MS. Settings saved through the page are tried
+        // at once.
         if (rescueAttemptDue_ && !isConnecting && !isSTAConnected()) {
             rescueAttemptDue_ = false;
             DLOG_I(LOG_WIFI, "Trying the new WiFi settings beside the rescue AP");
             reconnectTimer.reset();
             startConnection();
         } else if (shouldConnect && !isConnecting && !isSTAConnected() && reconnectTimer.isReady() &&
-                   !phoneHoldsRescueAP()) {
+                   !rescueAPHoldsSearch()) {
             DLOG_I(LOG_WIFI, "Attempting Wifi reconnection...");
             startConnection();
         }
@@ -1097,11 +1109,14 @@ private:
 #endif
     }
 
-    // A phone is on the rescue AP and the last attempt is younger than one
-    // rescue delay: the automatic attempt waits.
-    bool phoneHoldsRescueAP() const {
-        return rescueAPOpen_ && HAL::WiFiHAL::getAPStationCount() > 0 &&
-               HAL::Platform::getMillis() - lastAttemptAt_ < rescueAPDelayMs_;
+    // The rescue AP is open and the last attempt is too young for the next
+    // automatic one: younger than one rescue delay with a phone on the AP,
+    // than RESCUE_SEARCH_PERIOD_MS with nobody on it.
+    bool rescueAPHoldsSearch() const {
+        if (!rescueAPOpen_) return false;
+        const uint32_t since = HAL::Platform::getMillis() - lastAttemptAt_;
+        if (HAL::WiFiHAL::getAPStationCount() > 0) return since < rescueAPDelayMs_;
+        return since < RESCUE_SEARCH_PERIOD_MS;
     }
 
     void closeRescueAP(const char* why) {
