@@ -17,8 +17,8 @@
 #include <WiFiClientSecure.h>
 #include <lwip/sockets.h>
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
-#include <Network.h>
-#include <lwip/tcpip.h>
+#include <string.h>
+#include <lwip/netdb.h>
 #endif
 
 namespace DomoticsCore {
@@ -53,36 +53,81 @@ constexpr unsigned long kTlsHandshakeTimeoutS = DOMOTICS_MQTT_TLS_HANDSHAKE_TIME
 constexpr uint16_t kTlsSocketTimeoutS = DOMOTICS_MQTT_TLS_SOCKET_TIMEOUT_S;
 
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
-/** @brief The literal asked under the lock: parsed in place, it never reaches DNS. */
-constexpr const char* kDnsCacheCheckHost = "127.0.0.1";
+/**
+ * @brief Find the broker's address the way the Arduino core does, but never
+ * through NetworkManager::hostByName() (issue #577).
+ *
+ * On cores 3 and later, hostByName() calls lwIP's dns_clear_cache() with no
+ * lock the first time a name is asked after the interfaces' IPv4 or global IPv6
+ * state changed: the first join, a Wi-Fi lost and back, an IPv6 address that
+ * comes late. A literal returns before that check, so it cannot be run ahead.
+ * The clear calls back each lookup still under way, and esp_sntp's callback
+ * starts the next one at once; from loop(), with no lock, lwIP then asserts in
+ * udp_new_ip_type() and the board restarts. esp_sntp has a lookup under way
+ * most of the time the network is down or just back, and lwIP's sntp_stop()
+ * does not withdraw it, so no moment for that clear is safe from loop().
+ *
+ * A literal is read as the core reads it; a name is asked of lwIP's own
+ * getaddrinfo(), which runs the lookup in the TCP/IP thread under its lock,
+ * as the core's does once the clear is past. It prefers IPv4, as the core
+ * does unless an interface has a global IPv6 address (then the core asks for
+ * IPv6 first), and blocks loop() as long as the lookup lasts, as the core's.
+ */
+inline bool resolveBroker(const char* host, IPAddress& result) {
+    if (result.fromString(host)) return true;
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    struct addrinfo* res = nullptr;
+    if (lwip_getaddrinfo(host, "0", &hints, &res) != 0 || res == nullptr) return false;
+#if CONFIG_LWIP_IPV6
+    if (res->ai_family == AF_INET6) {
+        result = IPAddress(IPv6, reinterpret_cast<struct sockaddr_in6*>(res->ai_addr)->sin6_addr.s6_addr);
+    } else
+#endif
+    {
+        result = IPAddress(reinterpret_cast<struct sockaddr_in*>(res->ai_addr)->sin_addr.s_addr);
+    }
+    lwip_freeaddrinfo(res);
+    return true;
+}
 
 /**
- * @brief Let the Arduino core clear lwIP's DNS cache under the TCP/IP core lock.
+ * @brief The Client PubSubClient talks through: the plain or the TLS client,
+ * with the broker's name resolved by resolveBroker().
  *
- * On cores 3 and later, NetworkManager::hostByName() calls dns_clear_cache()
- * with no lock the first time a name is asked after the addresses changed (the
- * interfaces' global IPv6 state: a join, a loss, an address that comes late),
- * before it parses or looks up the name. Run from loop()
- * while esp_sntp's own lookup is under way, lwIP asserts in udp_new_ip_type()
- * and the board restarts (issue #577).
- *
- * Asking a literal first runs that check and that clear, and nothing else: the
- * literal is parsed before any lookup, so holding the lock cannot wait on the
- * TCP/IP thread. The broker's own lookup, right after, then finds the state
- * unchanged and leaves the cache alone. Every name DomoticsCore asks is the
- * broker's, through PubSubClient::connect().
+ * Over TLS the name still goes to the TLS client beside the address, so the
+ * broker's certificate is checked against it as before.
  */
-inline void clearDnsCacheUnderLock() {
-    IPAddress ignored;
-#if LWIP_TCPIP_CORE_LOCKING
-    LOCK_TCPIP_CORE();
-    Network.hostByName(kDnsCacheCheckHost, ignored);
-    UNLOCK_TCPIP_CORE();
-#else
-    // Without core locking lwIP asserts no lock: nothing to take.
-    Network.hostByName(kDnsCacheCheckHost, ignored);
-#endif
-}
+class BrokerTransport : public Client {
+public:
+    BrokerTransport(WiFiClient& inner, WiFiClientSecure* secure, const char* caCert)
+        : inner_(inner), secure_(secure), caCert_(caCert) {}
+
+    int connect(IPAddress ip, uint16_t port) override { return inner_.connect(ip, port); }
+    int connect(const char* host, uint16_t port) override {
+        IPAddress ip;
+        if (!resolveBroker(host, ip)) return 0;
+        if (secure_) return secure_->connect(ip, port, host, caCert_, nullptr, nullptr);
+        return inner_.connect(ip, port);
+    }
+    size_t write(uint8_t b) override { return inner_.write(b); }
+    size_t write(const uint8_t* buf, size_t size) override { return inner_.write(buf, size); }
+    int available() override { return inner_.available(); }
+    int read() override { return inner_.read(); }
+    int read(uint8_t* buf, size_t size) override { return inner_.read(buf, size); }
+    int peek() override { return inner_.peek(); }
+    void flush() override { inner_.flush(); }
+    void stop() override { inner_.stop(); }
+    uint8_t connected() override { return inner_.connected(); }
+    operator bool() override { return static_cast<bool>(inner_); }
+
+private:
+    WiFiClient& inner_;
+    WiFiClientSecure* secure_;
+    const char* caCert_;
+};
 #endif
 
 /**
@@ -96,6 +141,9 @@ private:
     WiFiClient wifiClient;
     WiFiClientSecure wifiClientSecure;
     bool useTLS;
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+    BrokerTransport transport;
+#endif
 
 public:
     /**
@@ -104,8 +152,15 @@ public:
      * @param caCert PEM root CA; the secure client keeps the pointer, not a copy
      */
     explicit MQTTClientImpl(bool useTLS_ = false, const char* caCert = nullptr)
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+        : client(transport)
+        , useTLS(useTLS_)
+        , transport(useTLS_ ? (WiFiClient&)wifiClientSecure : wifiClient,
+                    useTLS_ ? &wifiClientSecure : nullptr, caCert) {
+#else
         : client(useTLS_ ? (Client&)wifiClientSecure : (Client&)wifiClient)
         , useTLS(useTLS_) {
+#endif
         if (useTLS_ && caCert) wifiClientSecure.setCACert(caCert);
         if (useTLS_) {
             // Core 2.x sets the TCP wait in seconds through setTimeout(); cores 3
@@ -128,9 +183,6 @@ public:
                 uint8_t willQoS = 0,
                 bool willRetain = false,
                 const char* willMessage = nullptr) override {
-#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
-        clearDnsCacheUnderLock();
-#endif
         if (willTopic && willMessage) {
             return client.connect(id, user, pass, willTopic, willQoS, willRetain, willMessage);
         } else if (user && pass) {

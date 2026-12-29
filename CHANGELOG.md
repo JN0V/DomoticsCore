@@ -102,13 +102,15 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   the router gave when the device is on the home network, and the access
   point's address only when it runs its own access point. It always printed
   `http://192.168.4.1` before.
-- ESP32 on `espressif32@8.0.0` (Arduino core 3): a device with MQTT to a
-  broker given by name and NTP on no longer crashes on about one start in six
-  (`assert failed: udp_new_ip_type ... Required to lock TCPIP core
-  functionality!`). The core's name lookup cleared lwIP's DNS cache with no
-  lock while the clock's own lookup ran; MQTT now lets that clear happen under
-  lwIP's core lock before each connection to the broker. Core 2 and ESP8266
-  are unchanged (#577).
+- ESP32 on `espressif32@8.0.0` (Arduino core 3): MQTT looks the broker's
+  name up through lwIP's `getaddrinfo()` instead of the core's
+  `NetworkManager::hostByName()`. The core's lookup cleared lwIP's DNS cache
+  with no lock the first time a name was asked after the addresses changed (a
+  join, a Wi-Fi lost and back); while the clock's own lookup was under way, a
+  device with MQTT to a broker by name and NTP on then crashed on about one
+  start in six (`assert failed: udp_new_ip_type ... Required to lock TCPIP
+  core functionality!`). Over TLS the certificate is still checked against
+  the broker's name. Core 2 and ESP8266 are unchanged (#577).
 
 ## [2.14.1](https://github.com/JN0V/DomoticsCore/compare/v2.14.0...v2.14.1) (2026-12-23)
 

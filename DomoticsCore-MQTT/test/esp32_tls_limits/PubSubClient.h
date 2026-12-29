@@ -17,7 +17,11 @@ public:
     bool publish(const char*, const uint8_t*, unsigned int, bool) { return false; }
     bool subscribe(const char*, uint8_t) { return false; }
     bool unsubscribe(const char*) { return false; }
-    PubSubClient& setServer(const char*, uint16_t) { return *this; }
+    PubSubClient& setServer(const char* domain, uint16_t port) {
+        domain_ = domain;
+        port_ = port;
+        return *this;
+    }
     PubSubClient& setCallback(void (*)(char*, uint8_t*, unsigned int)) { return *this; }
     PubSubClient& setKeepAlive(uint16_t) { return *this; }
     PubSubClient& setSocketTimeout(uint16_t timeout) {
@@ -30,11 +34,15 @@ public:
     bool connected() { return false; }
 
 private:
-    // The real one asks the broker's name here, through the core's hostByName().
+    // As PubSubClient 2.8: the transport connects to the broker's name; the
+    // broker's CONNACK never comes here.
     bool traceConnect() {
         esp32_fakes::calls.trace += "connect ";
+        if (!client_->connected() && domain_) client_->connect(domain_, port_);
         return false;
     }
     Client* client_;
+    const char* domain_ = nullptr;
+    uint16_t port_ = 0;
     uint16_t bufferSize_ = 256;
 };

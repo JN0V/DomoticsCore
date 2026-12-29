@@ -435,6 +435,8 @@ The HAL implementations select the transport at construction time:
   | PubSubClient's wait for CONNACK and for each byte of a packet | 5 s (PubSubClient's own default is 15 s) | `DOMOTICS_MQTT_TLS_SOCKET_TIMEOUT_S` |
 
   Their sum must stay below `loopWatchdogSeconds`: a lower watchdog, or longer limits, can restart the device again while the broker is down. Plain MQTT keeps the core's defaults (3 s for TCP on ESP32).
+
+  On Arduino cores 3 and later (`espressif32@8.0.0`), the broker's name is looked up through lwIP's `getaddrinfo()`, not the core's `NetworkManager::hostByName()`: that one clears lwIP's DNS cache with no lock the first time a name is asked after the addresses changed (the first join, a Wi-Fi lost and back, a late IPv6 address), and lwIP asserts and restarts the board when the clock's own lookup is under way then (#577). Over TLS the name still goes to `WiFiClientSecure` beside the address, so the certificate is checked against it as before. It prefers IPv4, where the core asks for IPv6 first once an interface has a global IPv6 address. Core 2 and ESP8266 look the name up as before.
 - **ESP8266**: `WiFiClientSecure` (BearSSL) with the CA parsed into trust anchors the client owns. Its record buffers are cut to 1 KB each way (`HAL::MQTT::kTlsBufferBytes`): the default 16 KB receive buffer does not fit beside a System, and the smaller one makes BearSSL ask the broker for short records with the max fragment length extension, which the broker must accept (Mosquitto over OpenSSL does). Certificate dates are checked against the system clock, so the handshake fails until NTP has synced.
 - **Native stub**: records the flag and the CA pointer; `failTlsForTest()` makes its handshakes fail.
 
