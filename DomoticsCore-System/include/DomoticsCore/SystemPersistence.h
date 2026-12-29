@@ -269,7 +269,9 @@ inline void loadWifiConfig(Core& core, const SystemConfig& config, Components::W
     wifiConfig.autoConnect = storage->getBool("wifi_autocon", wifiConfig.autoConnect);
     wifiConfig.enableAP = storage->getBool("wifi_ap_en", wifiConfig.enableAP);
     wifiConfig.apSSID = storage->getString("wifi_ap_ssid", wifiConfig.apSSID);
-    wifiConfig.apPassword = storage->getString("wifi_ap_pass", wifiConfig.apPassword);
+    // The WiFi page has no AP password field and stores an empty one at any
+    // save: empty means the firmware's, or the rescue AP never opens.
+    wifiConfig.apPassword = storedOr(storage, "wifi_ap_pass", wifiConfig.apPassword);
     {
         const int32_t rescue = storage->getInt("wifi_rescue", (int32_t)wifiConfig.rescueAPDelay);
         wifiConfig.rescueAPDelay = rescue > 0 ? (uint32_t)rescue : 0;
