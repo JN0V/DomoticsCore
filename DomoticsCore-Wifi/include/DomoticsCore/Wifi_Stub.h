@@ -53,6 +53,9 @@ namespace WiFiImpl {
 
 inline bool stubbedConnected = false;
 inline void setConnectedForTest(bool connected) { stubbedConnected = connected; }
+// Associated, the address not yet got (isLinked() without isConnected()).
+inline bool stubbedLinked = false;
+inline void setLinkedForTest(bool linked) { stubbedLinked = linked; }
 
 // ---------------------------------------------------------------------------
 // Stateful mode / AP / connect record (TEST-4).
@@ -107,6 +110,7 @@ inline void setRawStatusForTest(uint8_t status) { stubWifiState().rawStatus = st
 inline void resetWifiStateForTest() {
     stubWifiState() = StubWifiState();
     stubbedConnected = false;
+    stubbedLinked = false;
 }
 
 // ---------------------------------------------------------------------------
@@ -184,6 +188,7 @@ inline void stopAP() {
 }
 inline WiFiHAL::Status getStatus() { return WiFiHAL::Status::NotSupported; }
 inline bool isConnected() { return stubbedConnected; }
+inline bool isLinked() { return stubbedConnected || stubbedLinked; }
 inline String getLocalIP() { return "0.0.0.0"; }
 inline String getAPIP() { return "0.0.0.0"; }
 inline String getSSID() { return ""; }

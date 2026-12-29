@@ -112,6 +112,12 @@ inline WiFiHAL::Status getStatus() {
 }
 
 inline bool isConnected() { return WiFi.status() == WL_CONNECTED; }
+// Associated with its network: the IDF knows the AP it is on, address or not.
+inline bool isLinked() {
+    if (isConnected()) return true;
+    wifi_ap_record_t info;
+    return esp_wifi_sta_get_ap_info(&info) == ESP_OK;
+}
 inline String getLocalIP() { return WiFi.localIP().toString(); }
 inline String getAPIP() { return WiFi.softAPIP().toString(); }
 inline String getSSID() { return WiFi.SSID(); }

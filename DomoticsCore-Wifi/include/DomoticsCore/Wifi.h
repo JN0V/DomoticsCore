@@ -132,6 +132,18 @@ private:
     // 4.5 s (WifiRescueScan.h). A returning network is still found within
     // this period and one attempt's timeout.
     static constexpr uint32_t RESCUE_SEARCH_PERIOD_MS = 60000;
+    // The running search beside the rescue AP may be ended by a join: it
+    // started with nobody on the AP, and the search before it was not ended
+    // so. If a client joins the AP while it runs, before the station is
+    // linked to its network, it ends at once (#555): the rest of the join
+    // (its handshake, its address, the page) then happens with the radio on
+    // the AP's channel, instead of in the gaps the search leaves.
+    bool rescueSearchMayEnd_ = false;
+    // The last search was ended so. The next one is due as soon as nobody is
+    // on the AP (one rescue delay from the ended one's start while someone
+    // is), and is never ended itself: a client that keeps joining and leaving
+    // (a wrong password) cannot keep the device off its own network.
+    bool rescueSearchEnded_ = false;
     String lastAttemptSsid_;                 // the name and password of that attempt
     String lastAttemptPassword_;
 
@@ -325,6 +337,19 @@ public:
             return; // AP-only mode handled; flags set in connectToWifi()
         }
         
+        // A client joined the rescue AP during a search that may be ended
+        // (rescueSearchMayEnd_), the station not yet linked: the search ends
+        // now, so that the join completes on the AP's channel (#555). Checked
+        // at every loop(), not with connectionTimer.
+        if (isConnecting && rescueSearchMayEnd_ && rescueAPOpen_ &&
+            HAL::WiFiHAL::getAPStationCount() > 0 && !HAL::WiFiHAL::isLinked()) {
+            isConnecting = false;
+            rescueSearchMayEnd_ = false;
+            rescueSearchEnded_ = true;
+            HAL::WiFiHAL::disconnect();
+            DLOG_I(LOG_WIFI, "A client joined the rescue AP: search for %s ended", ssid.c_str());
+        }
+
         // Handle ongoing connection attempt
         if (isConnecting) {
             if (connectionTimer.isReady()) {
@@ -358,8 +383,8 @@ public:
         // automatic ones are spaced (rescueAPHoldsSearch()): with a phone on
         // it, one a rescue delay, so a phone that stays joined never keeps
         // the device off its own network; with nobody on it, one a
-        // RESCUE_SEARCH_PERIOD_MS. Settings saved through the page are tried
-        // at once.
+        // RESCUE_SEARCH_PERIOD_MS, or at once after a search ended by a join.
+        // Settings saved through the page are tried at once.
         if (rescueAttemptDue_ && !isConnecting && !isSTAConnected()) {
             rescueAttemptDue_ = false;
             DLOG_I(LOG_WIFI, "Trying the new WiFi settings beside the rescue AP");
@@ -874,6 +899,7 @@ public:
         if (rescueAPOpen_ && !(wifiEnabled && !apEnabled)) {
             rescueAPOpen_ = false;
             rescueAttemptDue_ = false;
+            rescueSearchEnded_ = false;
             HAL::WiFiHAL::keepAPHeardWhileSearching(false);   // as closeRescueAP()
         }
 
@@ -1119,17 +1145,19 @@ private:
 
     // The rescue AP is open and the last attempt is too young for the next
     // automatic one: younger than one rescue delay with a phone on the AP,
-    // than RESCUE_SEARCH_PERIOD_MS with nobody on it.
+    // than RESCUE_SEARCH_PERIOD_MS with nobody on it, unless a join ended it.
     bool rescueAPHoldsSearch() const {
         if (!rescueAPOpen_) return false;
         const uint32_t since = HAL::Platform::getMillis() - lastAttemptAt_;
         if (HAL::WiFiHAL::getAPStationCount() > 0) return since < rescueAPDelayMs_;
+        if (rescueSearchEnded_) return false;
         return since < RESCUE_SEARCH_PERIOD_MS;
     }
 
     void closeRescueAP(const char* why) {
         rescueAPOpen_ = false;
         rescueAttemptDue_ = false;
+        rescueSearchEnded_ = false;
         // The scan parameters in place before the AP opened come back now,
         // not at the next outage: the scans of a connected station (the
         // page's network list, the application's) run as before (#555). With
@@ -1261,6 +1289,8 @@ private:
         isConnecting = true;
         connectionStartTime = HAL::Platform::getMillis();
         lastAttemptAt_ = connectionStartTime;
+        rescueSearchMayEnd_ = rescueAPOpen_ && HAL::WiFiHAL::getAPStationCount() == 0 && !rescueSearchEnded_;
+        rescueSearchEnded_ = false;
         lastAttemptSsid_ = ssid;
         lastAttemptPassword_ = password;
         attemptSinceSTASettings_ = true;
