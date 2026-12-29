@@ -137,6 +137,9 @@ inline void MQTTComponent::announceConnectionLost() {
 }
 
 inline void MQTTComponent::loop() {
+    // A new turn of the main loop: the watchdog was fed since the last attempt.
+    attemptedThisTurn_ = false;
+
     if (config.broker.isEmpty()) {
         // Clearing the broker at runtime abandons a live session, and nothing
         // below this return would ever notice it leaving Connected.
@@ -213,6 +216,7 @@ inline bool MQTTComponent::connect() {
     // Cleared before the attempt: a setConfig() while it blocks marks it again.
     reopenPending_ = false;
 
+    attemptedThisTurn_ = true;
     bool success = connectInternal();
     
     if (success) {
