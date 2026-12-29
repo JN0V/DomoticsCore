@@ -24,8 +24,8 @@ on:
   # workday, though GitHub may start a run hours late; nightly
   # ("17 2 * * *") to catch up a backlog. Off the hour: GitHub may drop a
   # run scheduled at its start, when busiest.
-  # DomoticsCore: the nightly kept while its docs backlog is caught up.
-  schedule: [{cron: "7 18 * * 0"}, {cron: "17 2 * * *"}]
+  # DomoticsCore: the nightly is started by the loop (routing.timed in .workline/config.yaml).
+  schedule: [{cron: "7 18 * * 0"}]
   workflow_dispatch:
     inputs:
       job: {description: "the job this run is named for: backlog, nightly, docs or docs and backlog (it runs the schedule line all the same)", required: false, default: ""}
