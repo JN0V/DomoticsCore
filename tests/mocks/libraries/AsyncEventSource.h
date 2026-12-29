@@ -6,17 +6,42 @@
  *
  * Records connected clients and every message sent, so a test can assert what a
  * handler pushed without a socket.
+ *
+ * Each client counts the events it has not yet had acknowledged, as the
+ * library's packetsWaiting() does. A client acknowledges each event at once
+ * unless a test sets autoAcknowledge to false; it then holds each event until
+ * acknowledge() frees the oldest. disconnectClient() and close() run the
+ * disconnect callback, as the library does when a page goes.
  */
 
 #include "ESPAsyncWebServer.h"
+
+#include <list>
 
 class AsyncEventSourceClient {
 public:
     explicit AsyncEventSourceClient(uint32_t lastId = 0) : lastId_(lastId) {}
     uint32_t lastId() const { return lastId_; }
 
+    /// The events sent to this client that it has not yet acknowledged.
+    size_t packetsWaiting() const { return waiting_; }
+
+    /// Acknowledges the oldest event the client holds.
+    void acknowledge() {
+        if (waiting_ > 0) --waiting_;
+    }
+
+    /// The source hands the client an event.
+    void receive() {
+        if (!autoAcknowledge) ++waiting_;
+    }
+
+    /// False: the client holds each event until acknowledge().
+    bool autoAcknowledge = true;
+
 private:
     uint32_t lastId_;
+    size_t waiting_ = 0;
 };
 
 /// A sent event, kept in order for assertions.
@@ -35,6 +60,10 @@ public:
         connectCallback = std::move(callback);
     }
 
+    void onDisconnect(std::function<void(AsyncEventSourceClient*)> callback) {
+        disconnectCallback = std::move(callback);
+    }
+
     void addMiddleware(std::function<void(AsyncWebServerRequest*, ArMiddlewareNext)> middleware) {
         middlewares.push_back(std::move(middleware));
     }
@@ -43,23 +72,42 @@ public:
               uint32_t reconnect = 0) {
         events.push_back(RecordedEvent{String(message), String(eventName ? eventName : ""), id,
                                        reconnect});
+        for (auto& c : clients) c.receive();
     }
 
-    size_t count() const { return clientCount; }
-    void close() { clientCount = 0; }
+    size_t count() const { return clients.size(); }
+
+    /// Closes every client, each through the disconnect callback.
+    void close() {
+        while (!clients.empty()) disconnectClient(&clients.front());
+    }
+
     const String& uri() const { return uri_; }
 
-    /// Runs the connect callback, as an arriving client would.
-    void connectClient(uint32_t lastId = 0) {
-        ++clientCount;
-        AsyncEventSourceClient client(lastId);
-        if (connectCallback) connectCallback(&client);
+    /// Runs the connect callback, as an arriving client would, and returns the
+    /// client the source keeps until it disconnects.
+    AsyncEventSourceClient* connectClient(uint32_t lastId = 0) {
+        clients.emplace_back(lastId);
+        AsyncEventSourceClient* client = &clients.back();
+        if (connectCallback) connectCallback(client);
+        return client;
+    }
+
+    /// Runs the disconnect callback, then forgets the client, as the library does.
+    void disconnectClient(AsyncEventSourceClient* client) {
+        for (auto it = clients.begin(); it != clients.end(); ++it) {
+            if (&*it != client) continue;
+            if (disconnectCallback) disconnectCallback(client);
+            clients.erase(it);
+            return;
+        }
     }
 
     std::vector<RecordedEvent> events;
     std::vector<std::function<void(AsyncWebServerRequest*, ArMiddlewareNext)>> middlewares;
     std::function<void(AsyncEventSourceClient*)> connectCallback;
-    size_t clientCount = 0;
+    std::function<void(AsyncEventSourceClient*)> disconnectCallback;
+    std::list<AsyncEventSourceClient> clients;
 
 private:
     String uri_;

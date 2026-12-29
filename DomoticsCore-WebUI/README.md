@@ -134,7 +134,7 @@ WebUIContext chart = BaseWebUIComponents::createLineChart(
 
 - **Auto discovery**: any component implementing `IWebUIProvider` (or registered via `registerProviderWithComponent()`) is detected during `onComponentsReady()`.
 - **Schema + data**: providers define contexts (`WebUIContext`) while real-time values come from `getWebUIData()`.
-- **WebSocket updates**: system summary plus provider contexts are pushed every `wsUpdateInterval` milliseconds.
+- **WebSocket updates**: system summary plus provider contexts are pushed every `wsUpdateInterval` milliseconds, one event at a time: the next waits until every page has acknowledged the last, so a shorter interval than that is not kept.
 - **Lifecycle awareness**: providers tied to components via `registerProviderWithComponent()` can be enabled/disabled and trigger component `begin()/shutdown()`.
 
 ## API-Only Usage (No Web Interface)

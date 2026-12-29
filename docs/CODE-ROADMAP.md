@@ -3208,7 +3208,7 @@ one worth a one-line change, and six rows that are not defects.
   **0** of 5 814, the check's verdict `CLEAN`. Pinned by the probe only: no
   native suite can hold two tasks.
 
-### BUG-98 — WebUI: SSE events interleave on the wire at sub-second intervals [LOW] — **NEW (2026-10-02, filed by BUG-97's board run)**
+### BUG-98 — WebUI: SSE events interleave on the wire at sub-second intervals [LOW] — **FIXED (#141; filed 2026-10-02 by BUG-97's board run)**
 
 - **Files**: `WebSocketHandler.h` (`broadcast()` → `AsyncEventSource::send()`).
 - **Problem**: with the SSE interval at zero, about 1.5 % of events arrive cut,
@@ -3220,6 +3220,13 @@ one worth a one-line change, and six rows that are not defects.
 - **Not yet known**: whether it is `AsyncEventSource` itself or `send()` being
   called from the loop task while the web task drains the queue. Reproduce with
   the same probe and `wsbuf_race_check.py <ip> 60 0`.
+- **Fixed** (#141): `AsyncEventSourceClient::_runQueue()` writes a second
+  queued event's head before the first's rest when lwIP frees the buffer
+  mid-pass. `WebSocketHandler` now keeps the connected pages in
+  `WEBUI_MAX_WS_CLIENTS` slots and hands an event to `send()` only once
+  `packetsWaiting()` is 0 for each; the WiFi and layout notices wait as flags
+  and leave from `loop()`. Pinned natively by `test_webui_ap_event` and
+  `test_webui_sse_one_event`; the board run (`sse_bad_json` 0) is still to do.
 
 ### BUG-99 — WebUI: the SSE source is deleted twice when the component is destroyed [LOW] — **DONE (2026-10-03, filed the same day by DC-14's mock)**
 
