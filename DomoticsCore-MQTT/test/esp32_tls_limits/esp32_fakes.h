@@ -8,10 +8,13 @@
  * WiFiClientSecure.h and PubSubClient.h beside this file stand for the
  * Arduino core's and the library's, and write here each limit they are given,
  * as the value and the unit the real call takes. A value of -1 is a call
- * never made.
+ * never made. The fake clients, Network.h and lwip/netdb.h write the order
+ * of the name lookups, of lwIP's DNS cache clears and of the connections
+ * around a connect, and the fake core's view of the addresses (issue #577).
  */
 
 #include <cstdint>
+#include <string>
 
 namespace esp32_fakes {
 
@@ -27,7 +30,26 @@ struct Calls {
     // PubSubClient::setSocketTimeout(seconds), the wait for CONNACK.
     long socketTimeoutSeconds = -1;
     const char* caCert = nullptr;
+    // The interfaces' addresses now: any IPv4, any global IPv6 (a join, a
+    // loss, a late address change them).
+    bool hasIPv4 = false;
+    bool hasGlobalIPv6 = false;
+    // The same, as the core's hostByName() saw them at its last name.
+    bool coreSawIPv4 = false;
+    bool coreSawGlobalIPv6 = false;
+    // dns_clear_cache() calls the core made from the caller's task, unlocked.
+    int unlockedCacheClears = 0;
+    // Every lookup fails.
+    bool dnsFails = false;
+    // In order: "connect " (PubSubClient), "hostByName(<name>) " and
+    // "dns_clear_cache(unlocked) " (the core's, cores 3 and 4),
+    // "hostByName2(<name>) " (core 2's), "getaddrinfo(<name>) " (lwIP's),
+    // "tcp(<ip>:<port>) " and "tls(<ip>:<port>,<name>,<ca>) " (the clients).
+    std::string trace;
 };
+
+// What every successful lookup answers: 10.0.0.10, in network order.
+constexpr uint32_t kResolvedAddress = 10u | (10u << 24);
 
 inline Calls calls;
 

@@ -84,10 +84,85 @@ void test_a_client_stuck_from_its_welcome_is_dropped(void) {
     TEST_ASSERT_EQUAL_UINT32(failed, stuck.failedWritesForTest());
 }
 
+// Review of #571: the answer to a typed command, and the prompt after it, go
+// out through the same check as a log line.
+void test_a_client_stuck_when_it_typed_a_command_gets_one_failed_write(void) {
+    RemoteConsoleComponent* console = startConsole();
+    HAL::WiFiClient stuck = console->getServer()->simulateClient(true, 44);
+    testCore->loop();   // accepted and welcomed while its writes still go out
+    TEST_ASSERT_EQUAL_UINT32(1, console->clientStateEntriesForTest());
+
+    stuck.setWriteFailsForTest(true);
+    stuck.simulateIncomingData("heap\n");
+    testCore->loop();   // reads the command, its answer fails
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(1, stuck.failedWritesForTest(),
+        "one failed write, not the answer then the prompt");
+    TEST_ASSERT_FALSE(stuck.connected());
+
+    testCore->loop();   // the next loop drops it
+    TEST_ASSERT_EQUAL_UINT32(0, console->clientStateEntriesForTest());
+    console->log(LOG_LEVEL_INFO, "APP", "after");
+    testCore->loop();
+    TEST_ASSERT_EQUAL_UINT32(1, stuck.failedWritesForTest());
+}
+
+// A command with no answer: its prompt is the one failed write.
+void test_a_failed_prompt_is_the_only_failed_write(void) {
+    RemoteConsoleComponent* console = startConsole();
+    console->registerCommand("quiet", [](const String&) { return String(""); });
+    HAL::WiFiClient stuck = console->getServer()->simulateClient(true, 45);
+    testCore->loop();
+
+    stuck.setWriteFailsForTest(true);
+    stuck.simulateIncomingData("quiet\nquiet\n");   // the second is never answered
+    testCore->loop();
+    TEST_ASSERT_EQUAL_UINT32(1, stuck.failedWritesForTest());
+    testCore->loop();
+    TEST_ASSERT_EQUAL_UINT32(0, console->clientStateEntriesForTest());
+}
+
+// A command that logs while it runs: the log line fails first, then neither
+// the answer nor the prompt is written.
+void test_a_command_that_logs_to_a_stuck_client_writes_nothing_more(void) {
+    RemoteConsoleComponent* console = startConsole();
+    console->registerCommand("noisy", [console](const String&) {
+        console->log(LOG_LEVEL_ERROR, "APP", "out of memory");
+        return String("answer\n");
+    });
+    HAL::WiFiClient stuck = console->getServer()->simulateClient(true, 46);
+    testCore->loop();
+
+    stuck.setWriteFailsForTest(true);
+    stuck.simulateIncomingData("noisy\n");
+    testCore->loop();
+    TEST_ASSERT_EQUAL_UINT32(1, stuck.failedWritesForTest());
+    testCore->loop();
+    TEST_ASSERT_EQUAL_UINT32(0, console->clientStateEntriesForTest());
+}
+
+// A healthy client still gets the answer and its prompt.
+void test_a_healthy_client_gets_its_answer_and_prompt(void) {
+    RemoteConsoleComponent* console = startConsole();
+    HAL::WiFiClient healthy = console->getServer()->simulateClient(true, 47);
+    testCore->loop();
+    healthy.clearWriteBuffer();
+    healthy.simulateIncomingData("bogus\nheap\n");
+    testCore->loop();
+    const std::string out = healthy.getWriteBufferAsString();
+    TEST_ASSERT_NOT_EQUAL(std::string::npos, out.find("Unknown command: bogus (type 'help' for commands)\r\n> "));
+    TEST_ASSERT_NOT_EQUAL(std::string::npos, out.find("Free Heap: "));
+    TEST_ASSERT_EQUAL_STRING("> ", out.substr(out.size() - 2).c_str());
+    TEST_ASSERT_EQUAL_UINT32(1, console->clientStateEntriesForTest());
+}
+
 int runAllTests() {
     UNITY_BEGIN();
     RUN_TEST(test_a_client_whose_line_fails_is_dropped_and_tried_no_more);
     RUN_TEST(test_a_client_stuck_from_its_welcome_is_dropped);
+    RUN_TEST(test_a_client_stuck_when_it_typed_a_command_gets_one_failed_write);
+    RUN_TEST(test_a_failed_prompt_is_the_only_failed_write);
+    RUN_TEST(test_a_command_that_logs_to_a_stuck_client_writes_nothing_more);
+    RUN_TEST(test_a_healthy_client_gets_its_answer_and_prompt);
     return UNITY_END();
 }
 
