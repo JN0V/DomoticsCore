@@ -3,6 +3,7 @@ sources: [DomoticsCore-Core/include/DomoticsCore/ArduinoJsonString.h, DomoticsCo
 checked: b6830c4
 judged: 9b6d172
 verified: agent:documentalist
+weighed: 480eb1c111b2
 -->
 # DomoticsCore-Core -- Technical Reference
 
