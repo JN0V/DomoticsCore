@@ -64,9 +64,12 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 > 8.0.0's build script adds `-DCORE_DEBUG_LEVEL=0` after the project's own
 > level, which compiles every log line out. Each ESP32 environment now removes
 > it; add it to your own `build_unflags`, in each ESP32 environment (a line in
-> `[env]` only is lost where an environment sets its own):
+> `[env]` only is lost where an environment sets its own), and set your own
+> level in `build_flags` (`3` keeps information and warnings; `2` warnings and
+> errors, `1` errors only):
 >
 > ```ini
+> build_flags = -DCORE_DEBUG_LEVEL=3
 > build_unflags = -std=gnu++11 -DCORE_DEBUG_LEVEL=0
 > ```
 >
@@ -76,7 +79,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 > framework package before 2026-11-14, delete
 > `packages/framework-arduinoespressif32` from your PlatformIO folder
 > (`~/.platformio`) once: the registry rebuilt it that day with `-Os`, and the
-> older copy, which PlatformIO keeps, builds larger images. A project still on
+> older copy, which PlatformIO keeps, builds larger images. With another ESP32
+> platform installed too, 8.0.0's folder is
+> `framework-arduinoespressif32@4.30312.x`. A project still on
 > 7.1.3 keeps building.
 
 ### Added
@@ -97,6 +102,12 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   holds one live stream at most, however many answers carry the hint.
 
 ### Fixed
+
+- Docs: the ESP32 snippets of the README and the getting-started page set
+  `build_flags = -DCORE_DEBUG_LEVEL=3` beside their `build_unflags`, so a
+  sketch built with them keeps its information and warning lines; the
+  getting-started snippets also name `min_spiffs.csv`, which the page's
+  FullStack sketch needs to fit.
 
 - System: an empty stored access point password (`wifi_ap_pass`, stored by
   any save of the WiFi page up to 2.14.1) no longer replaces the firmware's

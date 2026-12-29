@@ -78,14 +78,21 @@ System `FullStack` example, in bytes, against a slot of 1,966,080:
 | espressif32 8.0.0, logs kept | 1,579,792 | 1,718,672 |
 | espressif32 8.0.0, without `build_unflags = -DCORE_DEBUG_LEVEL=0` | 1,489,920 | 1,617,328 |
 
-An 8.0.0 image that small means the logs are compiled out: add
-`-DCORE_DEBUG_LEVEL=0` to the environment's `build_unflags`.
+An 8.0.0 image that small means the logs are compiled out: set a level in
+the environment's `build_flags` (`-DCORE_DEBUG_LEVEL=3` keeps errors, warnings
+and information, as the examples do) and add `-DCORE_DEBUG_LEVEL=0` to its
+`build_unflags`. For fewer lines, lower the level: `2` keeps warnings and
+errors, `1` errors only; the image shrinks with it.
 
 A framework package for 8.0.0 installed before 2026-11-14 builds larger
 images: the registry rebuilt it that day with `-Os`, and PlatformIO keeps the
 copy it already holds. Delete `packages/framework-arduinoespressif32` from the
 PlatformIO folder (`~/.platformio`) and build again: it installs the current
 one.
+With another ESP32 platform installed too, `packages` holds one framework
+folder per platform: 8.0.0's is `framework-arduinoespressif32@4.30312.x` (the
+`version` in its `package.json` starts with `4.30312`). Delete that one, and
+leave the other platform's.
 
 ### Short of space: `-fno-exceptions`
 

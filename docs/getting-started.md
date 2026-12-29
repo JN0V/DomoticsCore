@@ -17,11 +17,17 @@ verified: agent:documentalist
 ```ini
 [env:esp32dev]
 platform = espressif32@8.0.0
-; espressif32 8.0.0 adds -DCORE_DEBUG_LEVEL=0 after the level you set in
-; build_flags: without this line, every log line is compiled out.
+; Log level: 3 keeps errors, warnings and information; 2 for warnings and
+; errors only, 1 for errors only. espressif32 8.0.0 adds -DCORE_DEBUG_LEVEL=0
+; after it: build_unflags removes that, or every log line is compiled out.
+build_flags = -DCORE_DEBUG_LEVEL=3
 build_unflags = -DCORE_DEBUG_LEVEL=0
 board = esp32dev
 framework = arduino
+; Two 1.9 MB app slots instead of 1.25 MB: the Step 2 sketch is over the
+; default slot. A device already flashed with the default table: see
+; Firmware size in docs/readme/installation.md first.
+board_build.partitions = min_spiffs.csv
 
 lib_deps =
     jn0v/DomoticsCore@^2.5.0
@@ -71,8 +77,10 @@ That's it! WiFi, LED status, telnet console, error recovery - all automatic.
 ```ini
 [env:esp32dev]
 platform = espressif32@8.0.0
-; espressif32 8.0.0 adds -DCORE_DEBUG_LEVEL=0 after the level you set in
-; build_flags: without this line, every log line is compiled out.
+; Log level: 3 keeps errors, warnings and information; 2 for warnings and
+; errors only, 1 for errors only. espressif32 8.0.0 adds -DCORE_DEBUG_LEVEL=0
+; after it: build_unflags removes that, or every log line is compiled out.
+build_flags = -DCORE_DEBUG_LEVEL=3
 build_unflags = -DCORE_DEBUG_LEVEL=0
 board = esp32dev
 framework = arduino
@@ -99,11 +107,14 @@ switching between a registry version and a checkout.
 ```ini
 [env:esp32c3]
 platform = espressif32@8.0.0
-; espressif32 8.0.0 adds -DCORE_DEBUG_LEVEL=0 after the level you set in
-; build_flags: without this line, every log line is compiled out.
+; Log level: 3 keeps errors, warnings and information; 2 for warnings and
+; errors only, 1 for errors only. espressif32 8.0.0 adds -DCORE_DEBUG_LEVEL=0
+; after it: build_unflags removes that, or every log line is compiled out.
+build_flags = -DCORE_DEBUG_LEVEL=3
 build_unflags = -DCORE_DEBUG_LEVEL=0
 board = esp32-c3-devkitm-1
 framework = arduino
+board_build.partitions = min_spiffs.csv
 
 lib_deps =
     jn0v/DomoticsCore@^2.5.0
