@@ -76,10 +76,11 @@ namespace WiFiHAL {
 inline void init() { WiFiImpl::init(); }
 inline void setMode(Mode mode) { WiFiImpl::setMode(mode); }
 // keepAPHeard: an AP is open beside the station (the rescue AP) and a
-// phone may be joining it. The station's search then comes back to the AP's
+// phone may be joining it. The station's search then returns to the AP's
 // channel between the channels it searches, for as long as the platform
-// allows (ESP32), so the AP keeps answering while the device looks for its
-// network. False: the platform's own search, as before.
+// allows (ESP32, ESP-IDF 5.3 on: 150 ms), so a join during the search is
+// refused less often; it can still be. The scan parameters in place before
+// come back with the next false. False: the platform's own search.
 inline void connect(const char* ssid, const char* password = nullptr, bool keepAPHeard = false) {
     WiFiImpl::connect(ssid, password, keepAPHeard);
 }

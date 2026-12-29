@@ -12,6 +12,7 @@
 #include <WiFiClient.h>
 #include <WiFiClientSecure.h>
 #include "WifiScanDeadline.h"
+#include "WifiRescueScan.h"
 #include <esp_arduino_version.h>
 #include <esp_idf_version.h>
 #include <esp_wifi.h>
@@ -49,23 +50,29 @@ inline void setMode(WiFiHAL::Mode mode) {
     }
 }
 
-// Whether the station's search was last set to keep the AP heard.
-inline bool& searchKeepsAPHeard() { static bool on = false; return on; }
-
 // With an AP open beside the station, a search that sweeps every channel
 // leaves the AP's channel for a few seconds; a phone joining the AP then is
-// turned away (#555: 7 joins of 9 on an ESP32-C3, espressif32 8.0.0). Kept
-// heard, the search comes back to the AP's channel for 150 ms, the most the
-// IDF allows, between each two channels: the AP's beacons and a phone's join
-// are answered all along the search. Set back to the IDF's defaults (all 0)
-// for the next search without the AP, and only then: parameters set by the
-// application itself are left alone. Without the API (core 2), nothing.
+// often turned away (#555). Beside the rescue AP, the search returns to the
+// AP's channel for RESCUE_HOME_CHANNEL_DWELL_MS (150 ms, 30 ms by default)
+// between two channels: a join during a search works at the first try more
+// often, but can still be refused (WifiRescueScan.h has the measures), and
+// the search takes about 4.5 s instead of 2.9 s. The parameters in place
+// before, the application's own included, come back for the next search
+// without the AP. A search already running is not changed. Without the API
+// (core 2), nothing.
+#if DOMOTICS_WIFI_HAS_SCAN_DEFAULTS
+inline WiFiHAL::RescueScanDwell<wifi_scan_default_params_t>& rescueScanDwell() {
+    static WiFiHAL::RescueScanDwell<wifi_scan_default_params_t> dwell;
+    return dwell;
+}
+#endif
+
 inline void keepAPHeardWhileSearching(bool on) {
 #if DOMOTICS_WIFI_HAS_SCAN_DEFAULTS
-    if (on == searchKeepsAPHeard()) return;
-    wifi_scan_default_params_t params = {};
-    if (on) params.home_chan_dwell_time = 150;
-    if (esp_wifi_set_scan_parameters(&params) == ESP_OK) searchKeepsAPHeard() = on;
+    rescueScanDwell().apply(
+        on,
+        [](wifi_scan_default_params_t* p) { return esp_wifi_get_scan_parameters(p) == ESP_OK; },
+        [](const wifi_scan_default_params_t* p) { return esp_wifi_set_scan_parameters(p) == ESP_OK; });
 #else
     (void)on;
 #endif

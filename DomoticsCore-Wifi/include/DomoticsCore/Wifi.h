@@ -123,13 +123,14 @@ private:
     // search: the radio leaves the AP's channel for it, and a phone joining
     // then can be turned away) starts at most once in this long, from the
     // start of the last one. A search that finds no network is over in
-    // about 3 s (ESP32 and ESP32-C3, espressif32 8.0.0) and the radio is
-    // then back on the AP's channel by itself: the spacing alone makes the
-    // refusals rare. Each search beside the rescue AP also keeps the AP
-    // heard (connect()'s keepAPHeard): on an ESP32 it comes back to the AP's
-    // channel between the channels it searches, so a join during it is
-    // answered too. A returning network is still found within this period
-    // and one attempt's timeout.
+    // about 2.9 s (ESP32 and ESP32-C3, espressif32 8.0.0) and the radio is
+    // then back on the AP's channel by itself: the spacing makes the
+    // refusals rarer. Each search beside the rescue AP also returns to the
+    // AP's channel for 150 ms (30 ms before) between two channels
+    // (connect()'s keepAPHeard, ESP32): a join during it works at the first
+    // try more often, but can still be refused, and the search takes about
+    // 4.5 s (WifiRescueScan.h). A returning network is still found within
+    // this period and one attempt's timeout.
     static constexpr uint32_t RESCUE_SEARCH_PERIOD_MS = 60000;
     String lastAttemptSsid_;                 // the name and password of that attempt
     String lastAttemptPassword_;
@@ -1245,9 +1246,9 @@ private:
         // setCredentials(), the WebUI) all connect with sleep off.
         HAL::WiFiHAL::setSleep(false);
 #endif
-        // Beside the rescue AP, the search keeps the AP heard: it comes
-        // back to the AP's channel between the channels it searches, so a
-        // phone joining the AP during the search is answered (#555).
+        // Beside the rescue AP, the search returns to the AP's channel for
+        // 150 ms between the channels it searches, so a phone joining the
+        // AP during the search is refused less often (#555).
         HAL::WiFiHAL::connect(ssid.c_str(), password.c_str(), rescueAPOpen_);
         
         isConnecting = true;
