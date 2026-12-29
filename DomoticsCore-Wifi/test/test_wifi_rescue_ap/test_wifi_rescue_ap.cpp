@@ -328,9 +328,11 @@ void test_rescue_searches_at_most_once_a_minute(void) {
 // Joining during a search, the search itself (#555)
 // Given the rescue AP open
 // When the device looks for its network
-// Then each search keeps the AP heard: connect() is asked to come back to
-//   the AP's channel between the channels it searches (on an ESP32, the
-//   IDF's home channel dwell time), so a phone joining then is answered.
+// Then each search asks connect() to come back to the AP's channel for
+//   150 ms between the channels it searches (on an ESP32, the IDF's home
+//   channel dwell time), so a client joining then is refused less often;
+//   it can still be: on an ESP32-C3, 6 of 20 first tries during a search
+//   were still refused on the boards.
 // Clauses:
 // - before the AP: the searches of the outage are the platform's own, as
 //   today (keepAPHeard false), and there are some
