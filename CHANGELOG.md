@@ -98,6 +98,13 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- RemoteConsole: a console client that takes no more, as when the device runs
+  out of memory with the console open, is dropped at the first write that
+  fails, whether a log line, the answer to a typed command or its prompt. It
+  gets nothing more, not even the core's own `write(): fail on fd …` report,
+  and the next `loop()` drops it with `Client dropped: #<id> took no more
+  lines`. That one failed write still stops `loop()` for about 10 s on ESP32
+  for each such client, one after the other, so up to 30 s with three (#556).
 - `WebUIOnly` example: the `WebUI available at:` line now gives the address
   the router gave when the device is on the home network, and the access
   point's address only when it runs its own access point. It always printed
