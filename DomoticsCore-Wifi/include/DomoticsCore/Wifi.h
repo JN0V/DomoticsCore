@@ -874,6 +874,7 @@ public:
         if (rescueAPOpen_ && !(wifiEnabled && !apEnabled)) {
             rescueAPOpen_ = false;
             rescueAttemptDue_ = false;
+            HAL::WiFiHAL::keepAPHeardWhileSearching(false);   // as closeRescueAP()
         }
 
         DLOG_I(LOG_WIFI, "Updating Wifi mode - Wifi: %s, AP: %s", 
@@ -1129,6 +1130,10 @@ private:
     void closeRescueAP(const char* why) {
         rescueAPOpen_ = false;
         rescueAttemptDue_ = false;
+        // The scan parameters in place before the AP opened come back now,
+        // not at the next outage: the scans of a connected station (the
+        // page's network list, the application's) run as before (#555).
+        HAL::WiFiHAL::keepAPHeardWhileSearching(false);
         HAL::WiFiHAL::stopAP();
         HAL::WiFiHAL::setMode(HAL::WiFiHAL::Mode::Station);
         DLOG_I(LOG_WIFI, "Rescue AP closed: %s", why);

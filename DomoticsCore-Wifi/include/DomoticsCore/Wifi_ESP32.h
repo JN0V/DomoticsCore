@@ -57,8 +57,9 @@ inline void setMode(WiFiHAL::Mode mode) {
 // between two channels: a join during a search works at the first try more
 // often, but can still be refused (WifiRescueScan.h has the measures), and
 // the search takes about 4.5 s instead of 2.9 s. The parameters in place
-// before, the application's own included, come back for the next search
-// without the AP. A search already running is not changed. Without the API
+// before, the application's own included, come back as the AP closes
+// (WifiComponent calls this with false then). A search already running is
+// not changed. Without the API
 // (core 2), nothing.
 #if DOMOTICS_WIFI_HAS_SCAN_DEFAULTS
 inline WiFiHAL::RescueScanDwell<wifi_scan_default_params_t>& rescueScanDwell() {

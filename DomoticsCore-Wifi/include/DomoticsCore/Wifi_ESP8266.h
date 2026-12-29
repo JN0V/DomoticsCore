@@ -43,6 +43,9 @@ inline void connect(const char* ssid, const char* password, bool /*keepAPHeard*/
     }
 }
 
+// No rescue AP on the ESP8266: its search is left as it is.
+inline void keepAPHeardWhileSearching(bool /*on*/) {}
+
 inline void disconnect() { WiFi.disconnect(); }
 
 inline bool startAP(const char* ssid, const char* password) {

@@ -109,10 +109,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   more often (ESP32-C3: 14 of 20 against 3 of 20; ESP32: 25 of 26 against 2 of
   10), but can still be refused: try again. Such a search, and the page's
   network list, take about 4.5 s instead of 2.9 s. The scan parameters in
-  place before, the application's own included, come back for the next search
-  without the access point; a search with no access point open is unchanged.
+  place before, the application's own included, come back as the access
+  point closes; a search with no access point open is unchanged.
   `HAL::WiFiHAL::connect()` takes a third argument for it, `keepAPHeard`,
-  false by default.
+  false by default, and `HAL::WiFiHAL::keepAPHeardWhileSearching(false)`
+  restores them without a connect.
 
 ## [2.14.1](https://github.com/JN0V/DomoticsCore/compare/v2.14.0...v2.14.1) (2026-12-23)
 
