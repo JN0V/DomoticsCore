@@ -98,6 +98,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- System: a slow MQTT broker no longer gets two connection attempts in one loop turn when Wi-Fi connects, which could restart the device through the loop watchdog; `MQTTComponent::attemptedThisTurn()` reports a turn's attempt (#578).
 - RemoteConsole: a console client that takes no more, as when the device runs
   out of memory with the console open, is dropped at the first write that
   fails, whether a log line, the answer to a typed command or its prompt. It

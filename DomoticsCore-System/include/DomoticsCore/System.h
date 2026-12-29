@@ -511,6 +511,14 @@ private:
                         DLOG_I(LOG_SYSTEM, "📶 WiFi connected, MQTT switched off → no connection");
                         return;
                     }
+                    // #578: MQTT's own reconnection already tried in this turn
+                    // (components loop before events are dispatched). A second
+                    // attempt now would block the loop again before it feeds
+                    // the watchdog; the reconnection timer tries next.
+                    if (mqttComp->attemptedThisTurn()) {
+                        DLOG_I(LOG_SYSTEM, "📶 WiFi connected, MQTT already tried this turn → next retry");
+                        return;
+                    }
                     DLOG_I(LOG_SYSTEM, "📶 WiFi connected → triggering MQTT connection");
                     mqttComp->connect();
                 }
