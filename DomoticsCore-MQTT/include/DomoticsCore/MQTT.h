@@ -219,6 +219,17 @@ public:
      * @return true if connection initiated successfully
      */
     bool connect();
+
+    /**
+     * @brief Whether a connection attempt ran since this component's last loop() began
+     *
+     * An attempt blocks the caller until the broker answers or the client's
+     * limits end it; on a slow TLS broker that is most of the loop watchdog's
+     * timeout. A caller later in the same turn (a "WiFi connected" listener,
+     * dispatched after the components' loops) checks this so that a second
+     * attempt never follows the first before the loop feeds the watchdog (#578).
+     */
+    bool attemptedThisTurn() const { return attemptedThisTurn_; }
     
     /**
      * @brief Disconnect from MQTT broker
@@ -451,6 +462,7 @@ private:
     const char* clientCa_;        ///< The CA mqttClient was built with
     bool lossUnseen_ = false;     ///< mqtt/disconnected was published, no dispatch has delivered it yet
     bool reopenPending_ = false;  ///< A session setting changed while connected
+    bool attemptedThisTurn_ = false; ///< connectInternal() ran since loop() began (#578)
     String switchOffTopic_;       ///< see setSwitchOffMessage()
     String switchOffPayload_;
 

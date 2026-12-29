@@ -347,6 +347,239 @@ void test_mqtt_on_connects_after_a_reboot() {
     TEST_ASSERT_TRUE_MESSAGE(d.mqtt()->isConnected(), "MQTT on did not connect after the reboot");
 }
 
+// ---------------------------------------------------------------------------
+// A slow MQTT broker over TLS and the loop watchdog.
+//
+// A System with WiFi and MQTT over TLS, the loop watchdog armed at its
+// default 30 s. The slow broker is the MQTT stub with its TLS handshake
+// scripted to fail; each failed attempt is modelled as 17 s of blocked
+// loop: when the attempt reports its failure (the component's "TLS: ..."
+// line, at any log level, the one thing each failed attempt leaves on the
+// host), the stub clock moves 17 s. So that no attempt goes unseen, the
+// component's own "Attempting reconnection" lines are counted too: each
+// of them must be followed by its own "TLS: ..." line. The watchdog is
+// modelled from the stub's feed counter: a feed counted since the last
+// look happened before the attempt that just ended, since an attempt
+// blocks the loop. The longest stretch without a feed is what the
+// watchdog would see.
+// ---------------------------------------------------------------------------
+namespace {
+
+const char kSlowBrokerCa[] =
+    "-----BEGIN CERTIFICATE-----\nMIIBslowbrokertestca\n-----END CERTIFICATE-----\n";
+constexpr unsigned long kAttemptMs = 17000;        // one TLS attempt against the slow broker
+constexpr unsigned long kWatchdogMs = 30000;       // the loop watchdog's default timeout
+
+struct SlowBrokerModel {
+    bool slow = true;                 // the broker's handshake fails after kAttemptMs
+    int attempts = 0;                 // failed attempts seen ("TLS: ..." lines)
+    int reconnections = 0;            // "Attempting reconnection" lines seen
+    unsigned long lastFeedAt = 0;     // stub clock at the last watchdog feed
+    uint32_t feedsSeen = 0;
+    unsigned long longestUnfedMs = 0; // longest stretch the loop went without a feed
+};
+SlowBrokerModel g_slow;
+
+void noteFeeds(unsigned long at) {
+    if (HAL::Platform::loopWatchdogFeedsForTest != g_slow.feedsSeen) {
+        g_slow.feedsSeen = HAL::Platform::loopWatchdogFeedsForTest;
+        g_slow.lastFeedAt = at;
+    }
+}
+
+void onSlowAttempt(LogLevel level, const char* tag, const char* msg) {
+    (void)level;
+    if (!tag || !msg || strcmp(tag, LOG_MQTT) != 0) return;
+    if (strncmp(msg, "Attempting reconnection", 23) == 0) {
+        ++g_slow.reconnections;
+        return;
+    }
+    if (strncmp(msg, "TLS: ", 5) != 0) return;
+    const unsigned long start = HAL::Platform::getMillis();
+    noteFeeds(start);   // a feed seen now came before this attempt began
+    HAL::Platform::advanceMillisForTest(kAttemptMs);
+    ++g_slow.attempts;
+    const unsigned long unfed = HAL::Platform::getMillis() - g_slow.lastFeedAt;
+    if (unfed > g_slow.longestUnfedMs) g_slow.longestUnfedMs = unfed;
+}
+
+SystemConfig slowBrokerConfig() {
+    SystemConfig cfg;
+    cfg.deviceName = "Panel";
+    cfg.wifiSSID = "Net";
+    cfg.wifiPassword = "pw";
+    cfg.enableLED = false;
+    cfg.enableConsole = false;
+    cfg.enableStorage = false;
+    cfg.enableWebUI = false;
+    cfg.enableSystemInfo = false;
+    cfg.enableMQTT = true;
+    cfg.mqttBroker = "broker.test";
+    cfg.mqttPort = 8883;
+    cfg.mqttClientId = "panel";
+    cfg.mqttUseTLS = true;
+    cfg.mqttCaCert = kSlowBrokerCa;
+    cfg.loopWatchdogSeconds = 30;
+    return cfg;
+}
+
+/// One boot of a device whose broker is slow: begin() run, attempts and feeds watched.
+struct SlowBrokerDevice {
+    System sys;
+    uint32_t staSub = 0;
+    LoggerCallbacks::CallbackId logId = 0;
+
+    SlowBrokerDevice() : sys((HAL::Platform::resetDiagnosticsForTest(), slowBrokerConfig())) {
+        g_slow = SlowBrokerModel();
+        logId = LoggerCallbacks::addCallback(onSlowAttempt);
+        TEST_ASSERT_TRUE_MESSAGE(sys.begin(), "the System did not start");
+        staSub = sys.getCore().getEventBus().subscribe(WifiEvents::EVENT_STA_CONNECTED,
+            [](const void* payload) {
+                if (payload && *static_cast<const bool*>(payload)) ++g_staConnected;
+            });
+    }
+    ~SlowBrokerDevice() {
+        sys.getCore().getEventBus().unsubscribe(staSub);
+        LoggerCallbacks::removeCallback(logId);
+        HAL::Platform::resetDiagnosticsForTest();
+    }
+
+    MQTTComponent* mqtt() {
+        auto* m = sys.getCore().getComponent<MQTTComponent>("MQTT");
+        TEST_ASSERT_NOT_NULL_MESSAGE(m, "the System has no MQTT component");
+        return m;
+    }
+
+    /// The loop idle for idleMs (turning and feeding), then one turn of System::loop().
+    /// Returns whether WiFi's "station connected" fired in that turn.
+    bool turn(unsigned long idleMs) {
+        if (auto* client = mqtt()->getClientForTest()) {
+            if (g_slow.slow) client->failTlsForTest(1, "handshake timed out");
+            else client->failTlsForTest(0, "");
+        }
+        HAL::Platform::advanceMillisForTest(idleMs);
+        g_slow.lastFeedAt = HAL::Platform::getMillis();
+        g_slow.feedsSeen = HAL::Platform::loopWatchdogFeedsForTest;
+        const int before = g_staConnected;
+        sys.loop();
+        noteFeeds(HAL::Platform::getMillis());
+        return g_staConnected > before;
+    }
+};
+
+}  // namespace
+
+// Slow broker.
+// Given attempts of 17 s each,
+// When the Wi-Fi connects and two attempts are due,
+// Then the watchdog does not restart the device.
+//
+// Clauses:
+// - attempts of 17 s each (Given): the TLS handshake scripted to fail, and
+//   each failed attempt moves the stub clock 17 s; at least one attempt is
+//   asserted to have run, so the broker really was tried. No attempt may
+//   go unseen: every "Attempting reconnection" the component logs must
+//   have its own "TLS: ..." line (a repeated failure logged once, or not
+//   at all, would hide an attempt's 17 s and fails here).
+// - the Wi-Fi connects (When): WiFi down at begin(), up before the first
+//   turn; its "station connected" event is asserted to have fired.
+// - two attempts are due (When): 31 s of idle loop before each turn, over
+//   the 30 s longest reconnection delay, so MQTT's own reconnection is due
+//   in the very turn the WiFi event asks for a connection.
+// - the watchdog does not restart (Then): the watchdog armed at 30 s, and
+//   the loop never goes 30 s without a feed, measured over five turns.
+// Cheapest wrong change: logging a repeated TLS failure only once; the
+// attempt count then falls below the reconnections, and this fails. A
+// change that only pauses by a delay shorter than an attempt still lets
+// 34 s pass unfed, and fails.
+void test_a_slow_broker_due_twice_as_wifi_connects_never_starves_the_loop_watchdog() {
+    HAL::WiFiImpl::setConnectedForTest(false);
+    SlowBrokerDevice d;
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(30, HAL::Platform::loopWatchdogSecondsForTest,
+                                     "the loop watchdog is not armed at 30 s");
+    HAL::WiFiImpl::setConnectedForTest(true);
+
+    bool wifiConnected = false;
+    for (int t = 0; t < 5; ++t) {
+        if (d.turn(31000)) wifiConnected = true;
+    }
+
+    char msg[160];
+    snprintf(msg, sizeof(msg),
+             "the loop went %lu ms without feeding the watchdog, which restarts the device at %lu ms",
+             g_slow.longestUnfedMs, kWatchdogMs);
+    TEST_ASSERT_TRUE_MESSAGE(g_slow.longestUnfedMs < kWatchdogMs, msg);
+    TEST_ASSERT_TRUE_MESSAGE(wifiConnected, "WiFi never connected in the test");
+    TEST_ASSERT_TRUE_MESSAGE(g_slow.attempts > 0, "the slow broker was never tried");
+    snprintf(msg, sizeof(msg),
+             "%d reconnections were attempted but only %d failed attempts were reported: "
+             "an attempt went unseen",
+             g_slow.reconnections, g_slow.attempts);
+    TEST_ASSERT_TRUE_MESSAGE(g_slow.attempts >= g_slow.reconnections, msg);
+}
+
+// Stuck loop (kept as today).
+// Given a loop that never returns,
+// When 30 s pass,
+// Then the watchdog still restarts the device.
+//
+// Clauses:
+// - the watchdog still restarts at 30 s (Then): on the host, the loop
+//   watchdog the System armed is still the 30 s one after the slow
+//   broker's attempts have run, so a loop stuck for 30 s still trips it.
+//   The restart itself needs a board.
+// - beside the slow broker (Given): the same device and turns as the
+//   slow-broker test, attempts asserted to have run.
+// Cheapest wrong change: arming the watchdog longer than 30 s (or again
+// with a larger timeout) so two attempts fit; this fails.
+void test_the_loop_watchdog_stays_armed_at_30_s_beside_a_slow_broker() {
+    HAL::WiFiImpl::setConnectedForTest(false);
+    SlowBrokerDevice d;
+    HAL::WiFiImpl::setConnectedForTest(true);
+    for (int t = 0; t < 5; ++t) d.turn(31000);
+
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(30, HAL::Platform::loopWatchdogSecondsForTest,
+                                     "the loop watchdog is no longer armed at 30 s");
+    TEST_ASSERT_TRUE_MESSAGE(g_slow.attempts > 0, "the slow broker was never tried");
+}
+
+// Broker back (kept as today).
+// Given a broker that answers again,
+// When the Wi-Fi is there,
+// Then MQTT connects as fast as today.
+//
+// Clauses:
+// - a broker that answers again (Given): the slow broker tried and failed
+//   (not connected asserted), then its handshake succeeds again.
+// - the Wi-Fi is there (When): WiFi cut 10 s, then back; its "station
+//   connected" event is asserted to have fired.
+// - as fast as today (Then): connected by the end of the very loop turn
+//   in which WiFi's "station connected" fired, as today.
+// Cheapest wrong change: deferring the WiFi-triggered attempt to a later
+// turn, or dropping it and waiting for the 30 s reconnection timer; the
+// device is then not connected at the end of that turn.
+void test_a_broker_that_answers_again_connects_in_the_turn_wifi_returns() {
+    HAL::WiFiImpl::setConnectedForTest(false);
+    SlowBrokerDevice d;
+    HAL::WiFiImpl::setConnectedForTest(true);
+    for (int t = 0; t < 3; ++t) d.turn(31000);
+    TEST_ASSERT_FALSE_MESSAGE(d.mqtt()->isConnected(), "connected to a broker that never answered");
+
+    g_slow.slow = false;
+    HAL::WiFiImpl::setConnectedForTest(false);
+    for (int s = 0; s < 10; ++s) d.turn(1000);
+    HAL::WiFiImpl::setConnectedForTest(true);
+
+    bool wifiReturned = false;
+    for (int s = 0; s < 20 && !wifiReturned; ++s) {
+        if (d.turn(1000)) wifiReturned = true;
+    }
+
+    TEST_ASSERT_TRUE_MESSAGE(d.mqtt()->isConnected(),
+                             "MQTT not connected by the end of the loop turn in which WiFi returned");
+    TEST_ASSERT_TRUE_MESSAGE(wifiReturned, "WiFi never came back in the test");
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_mqtt_switched_off_stays_off_when_wifi_returns);
@@ -356,5 +589,8 @@ int main(int, char**) {
     RUN_TEST(test_switching_mqtt_on_again_after_a_wifi_cut_connects);
     RUN_TEST(test_mqtt_on_reconnects_when_wifi_returns);
     RUN_TEST(test_mqtt_on_connects_after_a_reboot);
+    RUN_TEST(test_a_slow_broker_due_twice_as_wifi_connects_never_starves_the_loop_watchdog);
+    RUN_TEST(test_the_loop_watchdog_stays_armed_at_30_s_beside_a_slow_broker);
+    RUN_TEST(test_a_broker_that_answers_again_connects_in_the_turn_wifi_returns);
     return UNITY_END();
 }
