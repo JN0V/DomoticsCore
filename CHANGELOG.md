@@ -98,6 +98,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- System: an empty stored access point password (`wifi_ap_pass`, stored by
+  any save of the WiFi page up to 2.14.1) no longer replaces the firmware's
+  `apPassword`, so the rescue access point opens on a device set up before
+  the update. A stored non-empty password is still the one used (#575).
 - System: a slow MQTT broker no longer gets two connection attempts in one loop turn when Wi-Fi connects, which could restart the device through the loop watchdog; `MQTTComponent::attemptedThisTurn()` reports a turn's attempt (#578).
 - RemoteConsole: a console client that takes no more, as when the device runs
   out of memory with the console open, is dropped at the first write that

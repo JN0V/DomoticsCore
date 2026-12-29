@@ -350,6 +350,68 @@ void test_wifi_is_not_loaded_when_storage_is_disabled(void) {
     TEST_ASSERT_FALSE(f.wifi->getConfig().ssid == String("HomeNet"));
 }
 
+// The WiFi card as the page saved it before the update: a network, the
+// station on, the AP off, its name and password saved empty.
+static void storeWifiCard(Components::StorageComponent* storage, const char* apPassword) {
+    storage->putString("wifi_ssid", "Net");
+    storage->putString("wifi_pass", "pw");
+    storage->putBool("wifi_autocon", true);
+    storage->putBool("wifi_ap_en", false);
+    storage->putString("wifi_ap_ssid", "");
+    storage->putString("wifi_ap_pass", apPassword);
+}
+
+// Installed device (the loaded value)
+// Given a stored WiFi card whose AP password is saved empty, and the
+//   firmware's AP password "rescuepw1" on the component, as System sets it
+//   before the load
+// When the device boots (loadWifiConfig)
+// Then the component's AP password is "rescuepw1".
+// Clauses:
+// - stored card, its AP password empty: storeWifiCard(..., "") writes the key
+//   as "" (present, not absent)
+// - the firmware's password: setAPCredentials(..., "rescuepw1") before the load
+// - the password loaded is the firmware's: apPassword == "rescuepw1"
+// - the card is still loaded: ssid == "Net"
+// Cheapest wrong change: drop the stored card altogether -> the ssid
+//   assertion fails; keep reading the empty value -> the password one fails.
+void test_an_empty_stored_ap_password_keeps_the_firmware_s(void) {
+    Fixture f;
+    f.wifi->setAPCredentials(defaultApSsid("Kitchen"), "rescuepw1");
+    storeWifiCard(f.storage, "");
+
+    SystemConfig config = storageEnabled();
+    config.deviceName = "Kitchen";
+    config.wifiAPPassword = "rescuepw1";
+    loadWifiConfig(f.core, config, f.wifi);
+
+    TEST_ASSERT_EQUAL_STRING("rescuepw1", f.wifi->getConfig().apPassword.c_str());
+    TEST_ASSERT_EQUAL_STRING("Net", f.wifi->getConfig().ssid.c_str());
+}
+
+// Stored password kept
+// Given a stored AP password "letmein12", and the firmware's "rescuepw1"
+//   on the component
+// When the device boots (loadWifiConfig)
+// Then the component's AP password is "letmein12", not the firmware's.
+// Clauses:
+// - stored "letmein12": storeWifiCard(..., "letmein12")
+// - the firmware's differs: setAPCredentials(..., "rescuepw1")
+// - the stored one wins: apPassword == "letmein12"
+// Cheapest wrong change: always take the firmware's password -> fails.
+void test_a_stored_ap_password_beats_the_firmware_s(void) {
+    Fixture f;
+    f.wifi->setAPCredentials(defaultApSsid("Kitchen"), "rescuepw1");
+    storeWifiCard(f.storage, "letmein12");
+
+    SystemConfig config = storageEnabled();
+    config.deviceName = "Kitchen";
+    config.wifiAPPassword = "rescuepw1";
+    loadWifiConfig(f.core, config, f.wifi);
+
+    TEST_ASSERT_EQUAL_STRING("letmein12", f.wifi->getConfig().apPassword.c_str());
+}
+
 // ============================================================================
 // registerStorageKeys and loadAllConfigs
 // ============================================================================
@@ -638,6 +700,8 @@ int main(int argc, char** argv) {
     RUN_TEST(test_an_empty_stored_ssid_leaves_the_component_alone);
     RUN_TEST(test_a_null_wifi_component_is_survived);
     RUN_TEST(test_wifi_is_not_loaded_when_storage_is_disabled);
+    RUN_TEST(test_an_empty_stored_ap_password_keeps_the_firmware_s);
+    RUN_TEST(test_a_stored_ap_password_beats_the_firmware_s);
 
     RUN_TEST(test_registering_keys_makes_stored_values_dumpable);
     RUN_TEST(test_passwords_are_masked_in_the_dump);
