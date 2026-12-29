@@ -82,6 +82,10 @@ struct StubWifiState {
     unsigned int connectCalls = 0;
     String lastConnectSSID;
     String lastConnectPassword;
+    bool lastConnectKeptAPHeard = false; // connect()'s keepAPHeard, last call
+    // The station's scan parameters keep the AP heard: set by connect()'s
+    // keepAPHeard and by keepAPHeardWhileSearching(), as on the ESP32.
+    bool scanKeepsAPHeard = false;
     unsigned int disconnectCalls = 0;
     unsigned int disconnectAndOffCalls = 0;
     uint8_t apStationCount = 0;
@@ -154,12 +158,15 @@ inline void resetScanForTest() {
 
 inline void init() {}
 inline void setMode(WiFiHAL::Mode mode) { stubWifiState().mode = mode; }
-inline void connect(const char* ssid, const char* password) {
+inline void connect(const char* ssid, const char* password, bool keepAPHeard) {
     auto& s = stubWifiState();
     ++s.connectCalls;
+    s.lastConnectKeptAPHeard = keepAPHeard;
+    s.scanKeepsAPHeard = keepAPHeard;
     s.lastConnectSSID = ssid ? String(ssid) : String("");
     s.lastConnectPassword = password ? String(password) : String("");
 }
+inline void keepAPHeardWhileSearching(bool on) { stubWifiState().scanKeepsAPHeard = on; }
 inline void disconnect() { ++stubWifiState().disconnectCalls; }
 inline bool startAP(const char* ssid, const char* password) {
     auto& s = stubWifiState();
