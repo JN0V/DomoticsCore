@@ -58,8 +58,10 @@ Add to your `platformio.ini`:
 ```ini
 [env:esp32dev]
 platform = espressif32@8.0.0
-; espressif32 8.0.0 adds -DCORE_DEBUG_LEVEL=0 after the level you set in
-; build_flags: without this line, every log line is compiled out.
+; Log level: 3 keeps errors, warnings and information; 2 for warnings and
+; errors only, 1 for errors only. espressif32 8.0.0 adds -DCORE_DEBUG_LEVEL=0
+; after it: build_unflags removes that, or every log line is compiled out.
+build_flags = -DCORE_DEBUG_LEVEL=3
 build_unflags = -DCORE_DEBUG_LEVEL=0
 board = esp32dev
 framework = arduino
@@ -79,8 +81,10 @@ Add to your `platformio.ini`:
 ```ini
 [env:esp32dev]
 platform = espressif32@8.0.0
-; espressif32 8.0.0 adds -DCORE_DEBUG_LEVEL=0 after the level you set in
-; build_flags: without this line, every log line is compiled out.
+; Log level: 3 keeps errors, warnings and information; 2 for warnings and
+; errors only, 1 for errors only. espressif32 8.0.0 adds -DCORE_DEBUG_LEVEL=0
+; after it: build_unflags removes that, or every log line is compiled out.
+build_flags = -DCORE_DEBUG_LEVEL=3
 build_unflags = -DCORE_DEBUG_LEVEL=0
 board = esp32dev
 framework = arduino
@@ -115,18 +119,26 @@ it only through a flash over USB:
 2024. Two things to know when you move to 8.0.0:
 
 - **Keep the logs.** 8.0.0's build script adds `-DCORE_DEBUG_LEVEL=0` after
-  the level your `build_flags` set, so every log line is compiled out. Add
+  the level your `build_flags` set, so every log line is compiled out. Set a
+  level in `build_flags` (`-DCORE_DEBUG_LEVEL=3`: errors, warnings and
+  information, as the snippets above and the examples) and add
   `-DCORE_DEBUG_LEVEL=0` to `build_unflags` in each ESP32 environment, beside
   what is already there (`build_unflags = -std=gnu++11 -DCORE_DEBUG_LEVEL=0`).
   A line in `[env]` only is lost where an environment sets its own
-  `build_unflags`. The sign it is missing: the build warns
-  `"CORE_DEBUG_LEVEL" redefined`.
+  `build_unflags`. The sign the unflag is missing: the build warns
+  `"CORE_DEBUG_LEVEL" redefined`. With no level in `build_flags` there is no
+  warning, and no log line either. For fewer lines, lower the level in
+  `build_flags`: `2` keeps warnings and errors, `1` errors only.
 - **Refresh a framework package installed before 2026-11-14.** The registry
   rebuilt the 8.0.0 Arduino framework package on 2026-11-14 with `-Os`; a copy
   installed earlier is kept and builds larger images (FullStack may no longer
   fit its slot). Delete `packages/framework-arduinoespressif32` from your
   PlatformIO folder (`~/.platformio`, or `%USERPROFILE%\.platformio` on
   Windows); the next build installs the current one.
+  With another ESP32 platform installed too, `packages` holds one framework
+  folder per platform: 8.0.0's is `framework-arduinoespressif32@4.30312.x`
+  (the `version` in its `package.json` starts with `4.30312`). Delete that
+  one, and leave the other platform's.
 
 Installing only some components, or a local checkout: see [Installing from a checkout](docs/readme/installation.md).
 
