@@ -78,7 +78,7 @@ Constructs the component with the given configuration. Sets `metadata.name = "We
 | `setConfigCallback` | `void setConfigCallback(std::function<void(const WebUIConfig&)> callback)` | Set a callback invoked when settings change via the UI. |
 | `getPort` | `uint16_t getPort() const` | Return the HTTP listen port. |
 | `getWebSocketClients` | `int getWebSocketClients() const` | Return the total number of connected clients (SSE + polling). |
-| `notifyWiFiNetworkChanged` | `void notifyWiFiNetworkChanged()` | Send a `wifi_network_changed` event to SSE clients. |
+| `notifyWiFiNetworkChanged` | `void notifyWiFiNetworkChanged()` | Send a `wifi_network_changed` event to SSE clients, from the next loop pass once every page has acknowledged the last event. |
 | `closeAllWebSocketConnections` | `void closeAllWebSocketConnections()` | Close all SSE connections and reset polling client count. |
 
 ### Self-Registration (CachingWebUIProvider)
@@ -486,17 +486,18 @@ Manages real-time server-to-client communication. Dual-mode, decided at runtime 
 | Method | Signature | Description |
 |--------|-----------|-------------|
 | `begin` | `void begin(AsyncWebServer* server)` | Initialize. Creates SSE source if heap allows. |
-| `loop` | `void loop()` | Expire stale polling clients (10 s timeout). |
+| `loop` | `void loop()` | Expire stale polling clients (10 s timeout), and send one due notice (WiFi first, then layout) once every page has acknowledged the last event. |
 | `onPollRequest` | `void onPollRequest()` | Called when a poll request arrives. Increments client count and triggers force update. |
 | `isSSEEnabled` | `bool isSSEEnabled() const` | `true` if SSE mode is active. |
 | `getClientCount` | `int getClientCount() const` | Total SSE + polling clients. |
 | `getSSEClientCount` | `int getSSEClientCount() const` | SSE-only client count. |
-| `notifyWiFiNetworkChanged` | `void notifyWiFiNetworkChanged()` | Send `wifi_network_changed` event via SSE. |
+| `notifyWiFiNetworkChanged` | `void notifyWiFiNetworkChanged()` | Raise a `wifi_network_changed` event; `loop()` sends it via SSE once every page has acknowledged the last event. |
 | `closeAllConnections` | `void closeAllConnections()` | Close all SSE connections and reset polling count. |
-| `broadcastSchemaChange` | `void broadcastSchemaChange(const String& componentName)` | Send `schema_changed` event to SSE clients. |
+| `broadcastSchemaChange` | `void broadcastSchemaChange(const String& componentName)` | Raise a `schema_changed` event when SSE clients are connected; `loop()` sends it once every page has acknowledged the last event. |
 | `broadcast` | `void broadcast(const String& message)` | Broadcast a string message via SSE. |
 | `broadcast` | `void broadcast(const char* buffer, size_t len)` | Broadcast a buffer via SSE. |
-| `shouldSendUpdates` | `bool shouldSendUpdates()` | Returns `true` when the configured interval has elapsed and clients are connected. |
+| `shouldSendUpdates` | `bool shouldSendUpdates()` | Returns `true` when the configured interval has elapsed, clients are connected and every watched page has acknowledged the last event; while one has not, it returns `false` and leaves the update due. |
+| `anyClientHolding` | `bool anyClientHolding()` | `true` while a page in the `WEBUI_MAX_WS_CLIENTS` watched slots holds an event it has not acknowledged (`packetsWaiting()` above 0). |
 | `setUIActionCallback` | `void setUIActionCallback(UIActionCallback cb)` | Set the callback for client-to-server UI actions. |
 | `setForceUpdateCallback` | `void setForceUpdateCallback(std::function<void()> cb)` | Set the callback to force a full update. |
 | `setAuthGate` | `void setAuthGate(std::function<bool(AsyncWebServerRequest*)> gate)` | Set before `begin()`: the SSE handler runs the gate as a middleware on every connection and answers the same authentication challenge as the API routes when it refuses. `WebUIComponent` passes its `authorize()`. |
@@ -558,7 +559,7 @@ Configuration struct using fixed-size `char[]` arrays to avoid heap fragmentatio
 | `theme` | `char[8]` | `"auto"` | Theme: `"dark"`, `"light"`, or `"auto"`. |
 | `port` | `uint16_t` | `80` | HTTP listen port. |
 | `enableWebSocket` | `bool` | `true` | Enable SSE/polling real-time updates. |
-| `wsUpdateInterval` | `int` | `5000` | SSE broadcast interval in ms. |
+| `wsUpdateInterval` | `int` | `5000` | SSE broadcast interval in ms. Events go one at a time: the next one (an update, or a WiFi or layout notice) leaves only once every open page has acknowledged the one before, so the slowest page paces them all, and an interval shorter than a page takes to acknowledge an event is not kept. An update that falls due meanwhile stays due and leaves at the first loop pass after the acknowledgement, with the values of that moment. A page past `WEBUI_MAX_WS_CLIENTS` is not waited for. |
 | `useFileSystem` | `bool` | `false` | Serve assets from filesystem instead of PROGMEM. |
 | `staticPath` | `char[16]` | `"/webui"` | Filesystem path prefix. |
 | `primaryColor` | `char[8]` | `"#007acc"` | UI accent color. |

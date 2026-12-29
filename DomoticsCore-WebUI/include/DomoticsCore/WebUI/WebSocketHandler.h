@@ -6,6 +6,7 @@
 #include <functional>
 #include "DomoticsCore/Logger.h"
 #include "WebUIConfig.h"
+#include "DomoticsCore/WebUI_HAL.h"  // WEBUI_MAX_WS_CLIENTS
 
 namespace DomoticsCore {
 namespace Components {
@@ -21,6 +22,15 @@ namespace WebUI {
  *
  * Client→server actions always use HTTP POST /api/ui/action (both modes),
  * carrying the per-boot CSRF token (SEC-10).
+ *
+ * SSE events go one at a time (#141): an event is handed to the source only
+ * once every page has acknowledged the one before (packetsWaiting() 0 for
+ * each). Two events in a page's queue can reach an ESP32's browser cut and
+ * mixed, the library writing the head of the second before the rest of the
+ * first when lwIP frees its buffer mid-pass. Meanwhile shouldSendUpdates()
+ * answers no and leaves the update due, and the notices wait as flags: every
+ * event leaves from loop()'s task. The slowest page paces all of them; a page
+ * past WEBUI_MAX_WS_CLIENTS is not watched, and served as before.
  */
 class WebSocketHandler {
 public:
@@ -38,6 +48,15 @@ private:
     bool sseEnabled = false;
     unsigned long lastSseBroadcast = 0;
 
+    // The connected SSE pages, kept from the source's connect and disconnect
+    // callbacks (the library's task) and read from loop()'s, under sseLock_.
+    AsyncEventSourceClient* sseClients_[WEBUI_MAX_WS_CLIENTS] = {};
+    HAL::Platform::RecursiveLock sseLock_;
+
+    // Notices raised by any task, sent by loop() once every page is free.
+    volatile bool wifiNoticeDue_ = false;
+    volatile bool schemaNoticeDue_ = false;
+
     // Callbacks to WebUIComponent
     UIActionCallback onUIAction;
     std::function<void()> onForceUpdate;
@@ -52,6 +71,8 @@ public:
     
     ~WebSocketHandler() {
         if (sseSource) {
+            sseSource->onConnect(nullptr);
+            sseSource->onDisconnect(nullptr);
             sseSource->close();
             server_->removeHandler(sseSource);  // the server deletes it
             sseSource = nullptr;
@@ -71,8 +92,10 @@ public:
             sseSource->onConnect([this](AsyncEventSourceClient* client) {
                 DLOG_I(LOG_WEB, "SSE client connected (id=%u, clients=%u)",
                        (unsigned)client->lastId(), (unsigned)sseSource->count());
+                watchClient(client);
                 if (onForceUpdate) onForceUpdate();
             });
+            sseSource->onDisconnect([this](AsyncEventSourceClient* client) { forgetClient(client); });
             // SEC-13: a refused request gets the same challenge as the API
             // routes, so the browser's one prompt covers the stream too.
             if (authGate) {
@@ -97,6 +120,7 @@ public:
             HAL::Platform::getMillis() - lastPollTime > 10000) {
             pollingClients = 0;
         }
+        sendDueNotice();
     }
 
     // Called from /api/ui/updates handler to track active polling clients
@@ -118,10 +142,9 @@ public:
         return sseSource ? (int)sseSource->count() : 0;
     }
 
+    // Raises the notice; loop() sends it once every page has acknowledged.
     void notifyWiFiNetworkChanged() {
-        if (sseSource) {
-            sseSource->send("{\"type\":\"wifi_network_changed\"}", "message", 0, 0);
-        }
+        if (sseSource) wifiNoticeDue_ = true;
     }
 
     void closeAllConnections() {
@@ -129,10 +152,10 @@ public:
         if (sseSource) sseSource->close();
     }
 
+    // Raises the notice; loop() sends it once every page has acknowledged.
     void broadcastSchemaChange(const String& componentName) {
-        if (sseSource && sseSource->count() > 0) {
-            sseSource->send("{\"type\":\"schema_changed\"}", "message", 0, 0);
-        }
+        (void)componentName;
+        if (sseSource && sseSource->count() > 0) schemaNoticeDue_ = true;
     }
     
     void broadcast(const String& message) {
@@ -152,14 +175,58 @@ public:
         if (!sseSource || sseSource->count() == 0) return false;
         unsigned long now = HAL::Platform::getMillis();
         if (now - lastSseBroadcast < (unsigned long)config.wsUpdateInterval) return false;
+        if (anyClientHolding()) return false;  // still due: sent once every page is free
         lastSseBroadcast = now;
         return true;
+    }
+
+    // True while a watched page still holds an event it has not acknowledged.
+    bool anyClientHolding() {
+        HAL::Platform::LockGuard guard(sseLock_);
+        for (auto* c : sseClients_) {
+            if (c && c->packetsWaiting() > 0) return true;
+        }
+        return false;
     }
 
     // Expose UIActionCallback for POST handler setup in WebUI.h
     void handleUIAction(const String& contextId, const String& field, const String& value) {
         if (onUIAction) {
             onUIAction(contextId, field, value);
+        }
+    }
+
+private:
+    void watchClient(AsyncEventSourceClient* client) {
+        HAL::Platform::LockGuard guard(sseLock_);
+        for (auto*& slot : sseClients_) {
+            if (!slot) { slot = client; return; }
+        }
+        // Past WEBUI_MAX_WS_CLIENTS: served, but not watched.
+    }
+
+    void forgetClient(AsyncEventSourceClient* client) {
+        HAL::Platform::LockGuard guard(sseLock_);
+        for (auto*& slot : sseClients_) {
+            if (slot == client) slot = nullptr;
+        }
+    }
+
+    // Sends one due notice, if every page is free: one event a pass.
+    void sendDueNotice() {
+        if (!wifiNoticeDue_ && !schemaNoticeDue_) return;
+        if (!sseSource || sseSource->count() == 0) {  // nobody to tell, as before
+            wifiNoticeDue_ = false;
+            schemaNoticeDue_ = false;
+            return;
+        }
+        if (anyClientHolding()) return;
+        if (wifiNoticeDue_) {
+            wifiNoticeDue_ = false;
+            sseSource->send("{\"type\":\"wifi_network_changed\"}", "message", 0, 0);
+        } else {
+            schemaNoticeDue_ = false;
+            sseSource->send("{\"type\":\"schema_changed\"}", "message", 0, 0);
         }
     }
 };
