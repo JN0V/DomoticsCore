@@ -1,0 +1,129 @@
+/**
+ * @file test_webui_sse_one_event.cpp
+ * @brief issue #141: SSE events one at a time, the limits the acceptance
+ * tests in test_webui_ap_event leave open: the WEBUI_MAX_WS_CLIENTS slots,
+ * their reuse once a page leaves, and a notice raised with no page.
+ */
+
+#include <unity.h>
+
+#include <DomoticsCore/WebUI.h>
+
+using namespace DomoticsCore;
+using namespace DomoticsCore::Components;
+
+namespace {
+
+struct Handler {
+    AsyncWebServer server{80};
+    WebUI::WebSocketHandler handler{WebUIConfig()};
+    AsyncEventSource* sse = nullptr;
+
+    Handler() {
+        handler.begin(&server);
+        for (auto* h : server.handlers) {
+            if (auto* s = dynamic_cast<AsyncEventSource*>(h)) sse = s;
+        }
+        TEST_ASSERT_NOT_NULL_MESSAGE(sse, "no event source: the handler did not enable SSE");
+        HAL::Platform::setMillisForTest(1000000UL);
+    }
+    ~Handler() { HAL::Platform::resetMillisForTest(); }
+
+    AsyncEventSourceClient* holdingPage() {
+        AsyncEventSourceClient* page = sse->connectClient();
+        page->autoAcknowledge = false;
+        return page;
+    }
+
+    void advance(unsigned long ms) {
+        HAL::Platform::setMillisForTest(HAL::Platform::getMillis() + ms);
+    }
+};
+
+}  // namespace
+
+void setUp() {}
+void tearDown() {}
+
+// A page past WEBUI_MAX_WS_CLIENTS is served as before, outside the rule:
+// its held event does not hold the others.
+void test_a_page_past_the_slots_holds_nobody() {
+    Handler h;
+    for (int i = 0; i < WEBUI_MAX_WS_CLIENTS; ++i) h.sse->connectClient();
+    AsyncEventSourceClient* extra = h.holdingPage();
+    h.handler.broadcast(String("{\"a\":1}"));
+    TEST_ASSERT_EQUAL_UINT32(1, (uint32_t)extra->packetsWaiting());
+    TEST_ASSERT_FALSE(h.handler.anyClientHolding());
+    h.advance(5000);
+    TEST_ASSERT_TRUE(h.handler.shouldSendUpdates());
+}
+
+// A slot freed by a page that left is taken by the next page, which is watched.
+void test_a_freed_slot_watches_the_next_page() {
+    Handler h;
+    // One slot short of full; the page that leaves frees one, a filler takes
+    // a slot (and may reuse the page's memory), and the holding page needs
+    // the last: it has one only if the leaver's slot was freed.
+    AsyncEventSourceClient* first = h.sse->connectClient();
+    for (int i = 2; i < WEBUI_MAX_WS_CLIENTS; ++i) h.sse->connectClient();
+    h.sse->disconnectClient(first);
+    h.sse->connectClient();
+    AsyncEventSourceClient* next = h.holdingPage();
+    h.handler.broadcast(String("{\"a\":1}"));
+    TEST_ASSERT_EQUAL_UINT32(1, (uint32_t)next->packetsWaiting());
+    TEST_ASSERT_TRUE_MESSAGE(h.handler.anyClientHolding(), "the page in the freed slot is not watched");
+    h.advance(5000);
+    TEST_ASSERT_FALSE(h.handler.shouldSendUpdates());
+    next->acknowledge();
+    TEST_ASSERT_TRUE(h.handler.shouldSendUpdates());
+}
+
+// The update stays due while a page holds: once free, it leaves at once,
+// not one more interval later.
+void test_the_due_update_is_kept_through_the_wait() {
+    Handler h;
+    AsyncEventSourceClient* page = h.holdingPage();
+    TEST_ASSERT_TRUE(h.handler.shouldSendUpdates());
+    h.handler.broadcast(String("{\"a\":1}"));
+    h.advance(5000);
+    TEST_ASSERT_FALSE(h.handler.shouldSendUpdates());
+    h.advance(4000);
+    page->acknowledge();
+    TEST_ASSERT_TRUE(h.handler.shouldSendUpdates());
+    TEST_ASSERT_FALSE(h.handler.shouldSendUpdates());
+}
+
+// A notice raised with no page goes to nobody, as before, and does not wait
+// for the next page.
+void test_a_notice_with_no_page_is_dropped() {
+    Handler h;
+    h.handler.notifyWiFiNetworkChanged();
+    h.handler.loop();
+    h.sse->connectClient();
+    h.handler.loop();
+    TEST_ASSERT_EQUAL_UINT32(0, (uint32_t)h.sse->events.size());
+}
+
+// A page that is closed with all the others leaves no slot behind.
+void test_closing_all_pages_frees_every_slot() {
+    Handler h;
+    for (int i = 0; i < WEBUI_MAX_WS_CLIENTS; ++i) h.holdingPage();
+    h.handler.broadcast(String("{\"a\":1}"));
+    TEST_ASSERT_TRUE(h.handler.anyClientHolding());
+    h.handler.closeAllConnections();
+    TEST_ASSERT_FALSE(h.handler.anyClientHolding());
+    AsyncEventSourceClient* page = h.holdingPage();
+    h.handler.broadcast(String("{\"b\":1}"));
+    TEST_ASSERT_EQUAL_UINT32(1, (uint32_t)page->packetsWaiting());
+    TEST_ASSERT_TRUE_MESSAGE(h.handler.anyClientHolding(), "a page after close() is not watched");
+}
+
+int main(int, char**) {
+    UNITY_BEGIN();
+    RUN_TEST(test_a_page_past_the_slots_holds_nobody);
+    RUN_TEST(test_a_freed_slot_watches_the_next_page);
+    RUN_TEST(test_the_due_update_is_kept_through_the_wait);
+    RUN_TEST(test_a_notice_with_no_page_is_dropped);
+    RUN_TEST(test_closing_all_pages_frees_every_slot);
+    return UNITY_END();
+}
