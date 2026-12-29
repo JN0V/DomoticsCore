@@ -106,11 +106,14 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   with ESP-IDF 5.3 or later (`espressif32@8.0.0`), a search for the lost
   network now returns to the access point's channel for 150 ms (30 ms before)
   between two channels: a join started during a search works at the first try
-  more often (ESP32-C3: 14 of 20 against 3 of 20; ESP32: 25 of 26 against 2 of
-  10), but can still be refused: try again. Such a search, and the page's
-  network list, take about 4.5 s instead of 2.9 s. The scan parameters in
-  place before, the application's own included, come back as the access
-  point closes; a search with no access point open is unchanged.
+  more often (joins from another ESP32; ESP32-C3: 14 of 20 against 3 of 20;
+  ESP32: 25 of 26 against 2 of 10), but can still be refused: try again. Such
+  a search takes about 4.5 s instead of 2.9 s; the page's network list, up to
+  about 7.9 s instead of 5.1 s. The scan parameters in place before, the
+  application's own included, come back as the access point closes (with the
+  next connection attempt if the radio is busy then); parameters set while
+  it is open are overwritten. A search with no access point open is
+  unchanged.
   `HAL::WiFiHAL::connect()` takes a third argument for it, `keepAPHeard`,
   false by default, and `HAL::WiFiHAL::keepAPHeardWhileSearching(false)`
   restores them without a connect.

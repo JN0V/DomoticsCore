@@ -8,11 +8,12 @@ namespace WiFiHAL {
 
 // How long a search beside the rescue AP returns to the AP's channel between
 // two channels it searches: 150 ms, the most ESP-IDF allows (30 ms by
-// default). Measured on real boards (espressif32 8.0.0, #555), a join started
-// during a search worked at the first try more often (ESP32-C3: 14 of 20
-// against 3 of 20; ESP32: 25 of 26 against 2 of 10), but can still be
-// refused: the client tries again. Such a search takes about 4.5 s instead of
-// 2.9 s.
+// default). Measured on real boards (espressif32 8.0.0, #555, joins from
+// another ESP32), a join started during a search worked at the first try more
+// often (ESP32-C3: 14 of 20 against 3 of 20; ESP32: 25 of 26 against 2 of
+// 10), but can still be refused: the client tries again. Such a search takes
+// about 4.5 s instead of 2.9 s; the page's network list, up to about 7.9 s
+// instead of 5.1 s.
 constexpr uint8_t RESCUE_HOME_CHANNEL_DWELL_MS = 150; // the IDF field is a uint8_t
 
 /**
@@ -23,7 +24,10 @@ constexpr uint8_t RESCUE_HOME_CHANNEL_DWELL_MS = 150; // the IDF field is a uint
  * set read and write the station's current ones, returning true on success.
  * Turned on, the current parameters are kept, and set again with only the
  * dwell time changed; turned off, the kept ones come back. Parameters the
- * application set itself are thus left as it set them.
+ * application set before turning on thus come back as it set them; ones it
+ * sets while on are overwritten by the kept ones when turned off. A set that
+ * fails (the radio busy with a scan) leaves the state as it was: the next
+ * call with the same value tries again.
  */
 template <typename Params>
 class RescueScanDwell {

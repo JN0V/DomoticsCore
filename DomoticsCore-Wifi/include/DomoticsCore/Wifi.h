@@ -120,7 +120,7 @@ private:
     bool rescueAttemptDue_ = false;          // new settings saved through the rescue AP: try them now
     uint32_t lastAttemptAt_ = 0;             // when the last station attempt started (getMillis)
     // While the rescue AP is open with nobody on it, a station attempt (a
-    // search: the radio leaves the AP's channel for it, and a phone joining
+    // search: the radio leaves the AP's channel for it, and a client joining
     // then can be turned away) starts at most once in this long, from the
     // start of the last one. A search that finds no network is over in
     // about 2.9 s (ESP32 and ESP32-C3, espressif32 8.0.0) and the radio is
@@ -1132,7 +1132,9 @@ private:
         rescueAttemptDue_ = false;
         // The scan parameters in place before the AP opened come back now,
         // not at the next outage: the scans of a connected station (the
-        // page's network list, the application's) run as before (#555).
+        // page's network list, the application's) run as before (#555). With
+        // the radio busy (a search running), the IDF refuses it and they
+        // come back with the next connect() made with no AP open.
         HAL::WiFiHAL::keepAPHeardWhileSearching(false);
         HAL::WiFiHAL::stopAP();
         HAL::WiFiHAL::setMode(HAL::WiFiHAL::Mode::Station);
@@ -1252,7 +1254,7 @@ private:
         HAL::WiFiHAL::setSleep(false);
 #endif
         // Beside the rescue AP, the search returns to the AP's channel for
-        // 150 ms between the channels it searches, so a phone joining the
+        // 150 ms between the channels it searches, so a client joining the
         // AP during the search is refused less often (#555).
         HAL::WiFiHAL::connect(ssid.c_str(), password.c_str(), rescueAPOpen_);
         

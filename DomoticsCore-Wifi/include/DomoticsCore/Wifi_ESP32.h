@@ -51,15 +51,18 @@ inline void setMode(WiFiHAL::Mode mode) {
 }
 
 // With an AP open beside the station, a search that sweeps every channel
-// leaves the AP's channel for a few seconds; a phone joining the AP then is
+// leaves the AP's channel for a few seconds; a client joining the AP then is
 // often turned away (#555). Beside the rescue AP, the search returns to the
 // AP's channel for RESCUE_HOME_CHANNEL_DWELL_MS (150 ms, 30 ms by default)
 // between two channels: a join during a search works at the first try more
 // often, but can still be refused (WifiRescueScan.h has the measures), and
 // the search takes about 4.5 s instead of 2.9 s. The parameters in place
 // before, the application's own included, come back as the AP closes
-// (WifiComponent calls this with false then). A search already running is
-// not changed. Without the API
+// (WifiComponent calls this with false then); ones the application sets
+// while the AP is open are overwritten then. If the radio is busy as the AP
+// closes (it ends during a search), the IDF refuses the change and they come
+// back with the next connect() made with no AP open. A search already
+// running is not changed. Without the API
 // (core 2), nothing.
 #if DOMOTICS_WIFI_HAS_SCAN_DEFAULTS
 inline WiFiHAL::RescueScanDwell<wifi_scan_default_params_t>& rescueScanDwell() {
