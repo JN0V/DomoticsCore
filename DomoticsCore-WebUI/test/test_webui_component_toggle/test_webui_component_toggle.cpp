@@ -134,11 +134,54 @@ void test_a_request_beyond_the_queue_is_refused() {
     TEST_ASSERT_TRUE_MESSAGE(fifth.sentBody.indexOf("\"success\":false") >= 0, fifth.sentBody.c_str());
 }
 
+// Default pace kept. In this suite because the env's test_filter lists it and
+// it builds on today's event-source mock alone, so it runs green on the base.
+// Given the 5 s default interval and a page that acknowledges each event,
+// When 5 s pass,
+// Then one update is sent, as today.
+// Clauses:
+// - Given, the 5 s default -> a default WebUIConfig, its interval checked 5000.
+// - Given, a page that acknowledges -> connectClient(), the mock acknowledging
+//   by itself.
+// - When, 5 s pass -> the loop run every 100 ms from the first update on.
+// - Then, none before -> 1 event through 4.9 s.
+// - Then, one at 5 s -> exactly 2 events once 5 s have passed.
+// Cheapest cheat: none; a guard, green today and green after.
+void test_default_interval_sends_one_update_per_five_seconds() {
+    WebUIComponent webui;
+    TEST_ASSERT_EQUAL_INT(5000, webui.getConfig().wsUpdateInterval);
+    webui.begin();
+    AsyncEventSource* sse = nullptr;
+    for (auto* h : AsyncWebServer::last()->handlers) {
+        if (auto* s = dynamic_cast<AsyncEventSource*>(h)) sse = s;
+    }
+    TEST_ASSERT_NOT_NULL_MESSAGE(sse, "no event source: the WebUI did not enable SSE");
+
+    unsigned long now = 100000UL;
+    HAL::Platform::setMillisForTest(now);
+    sse->connectClient();
+    webui.loop();
+    TEST_ASSERT_EQUAL_UINT32(1, (uint32_t)sse->events.size());
+
+    for (int step = 1; step < 50; ++step) {
+        now += 100;
+        HAL::Platform::setMillisForTest(now);
+        webui.loop();
+        TEST_ASSERT_EQUAL_UINT32_MESSAGE(1, (uint32_t)sse->events.size(), "an update was sent before 5 s");
+    }
+    now += 100;
+    HAL::Platform::setMillisForTest(now);
+    webui.loop();
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(2, (uint32_t)sse->events.size(), "not one update after 5 s");
+    HAL::Platform::resetMillisForTest();
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_a_disable_from_the_page_waits_for_loop);
     RUN_TEST(test_an_enable_from_the_page_waits_for_loop);
     RUN_TEST(test_disabling_the_webui_is_refused_at_once);
     RUN_TEST(test_a_request_beyond_the_queue_is_refused);
+    RUN_TEST(test_default_interval_sends_one_update_per_five_seconds);
     return UNITY_END();
 }
