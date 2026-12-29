@@ -35,13 +35,16 @@ inline void setMode(WiFiHAL::Mode mode) {
     }
 }
 
-inline void connect(const char* ssid, const char* password) {
+inline void connect(const char* ssid, const char* password, bool /*keepAPHeard*/) {
     if (password && strlen(password) > 0) {
         WiFi.begin(ssid, password);
     } else {
         WiFi.begin(ssid);
     }
 }
+
+// No rescue AP on the ESP8266: its search is left as it is.
+inline void keepAPHeardWhileSearching(bool /*on*/) {}
 
 inline void disconnect() { WiFi.disconnect(); }
 

@@ -325,6 +325,78 @@ void test_rescue_searches_at_most_once_a_minute(void) {
     TEST_ASSERT_EQUAL_UINT(0, HAL::Platform::restartCountForTest);
 }
 
+// Joining during a search, the search itself (#555)
+// Given the rescue AP open
+// When the device looks for its network
+// Then each search asks connect() to come back to the AP's channel for
+//   150 ms between the channels it searches (on an ESP32, the IDF's home
+//   channel dwell time), so a client joining then is refused less often;
+//   it can still be: on an ESP32-C3, 6 of 20 first tries during a search
+//   were still refused on the boards.
+// Clauses:
+// - before the AP: the searches of the outage are the platform's own, as
+//   today (keepAPHeard false), and there are some
+// - nobody on it: over 10 minutes, every connect() for "Net" keeps the AP
+//   heard, and there are 9 at least (the spacing of #559 is unchanged)
+// - a phone on it: the attempt made a rescue delay later keeps it heard too
+// - the network back: the AP closes, and the next outage searches as
+//   today again.
+// Cheapest wrong change: connect() as before beside the AP -> the first
+// search with the AP open does not keep it heard.
+void test_rescue_searches_keep_the_ap_heard(void) {
+    buildDevice(TEN_MINUTES, "rescuepw1");
+    connectThenLose();
+    const auto& st = HAL::WiFiImpl::stubWifiState();
+
+    unsigned connects = st.connectCalls;
+    for (int s = 0; s < 120; ++s) {
+        HAL::Platform::advanceMillisForTest(1000);
+        testCore->loop();
+        if (st.connectCalls != connects) {
+            connects = st.connectCalls;
+            TEST_ASSERT_FALSE_MESSAGE(st.lastConnectKeptAPHeard, "a search with no AP open changed");
+        }
+    }
+    TEST_ASSERT_GREATER_THAN_UINT(0, connects);
+
+    runFor(TEN_MINUTES - 120000 + 20000);
+    TEST_ASSERT_TRUE_MESSAGE(apUp(), "the rescue AP did not open after the delay");
+    HAL::WiFiImpl::setAPStationCountForTest(0);
+    connects = st.connectCalls;
+    unsigned attempts = 0;
+    for (int s = 0; s < 600; ++s) {
+        HAL::Platform::advanceMillisForTest(1000);
+        testCore->loop();
+        if (st.connectCalls != connects) {
+            connects = st.connectCalls;
+            ++attempts;
+            TEST_ASSERT_EQUAL_STRING("Net", st.lastConnectSSID.c_str());
+            TEST_ASSERT_TRUE_MESSAGE(st.lastConnectKeptAPHeard,
+                                     "a search beside the rescue AP did not keep it heard");
+        }
+    }
+    TEST_ASSERT_GREATER_OR_EQUAL_UINT(9, attempts);
+
+    HAL::WiFiImpl::setAPStationCountForTest(1);
+    connects = st.connectCalls;
+    runFor(TEN_MINUTES + 20000);
+    TEST_ASSERT_GREATER_THAN_UINT_MESSAGE(connects, st.connectCalls, "no attempt with a phone on the AP");
+    TEST_ASSERT_TRUE(st.lastConnectKeptAPHeard);
+    HAL::WiFiImpl::setAPStationCountForTest(0);
+
+    HAL::WiFiImpl::setConnectedForTest(true);
+    runFor(90000);
+    TEST_ASSERT_FALSE_MESSAGE(apUp(), "the rescue AP stayed open with the network back");
+    TEST_ASSERT_TRUE(wifiPtr->isSTAConnected());
+
+    HAL::WiFiImpl::setConnectedForTest(false);
+    connects = st.connectCalls;
+    runFor(60000);
+    TEST_ASSERT_GREATER_THAN_UINT(connects, st.connectCalls);
+    TEST_ASSERT_FALSE_MESSAGE(st.lastConnectKeptAPHeard, "a search after the AP closed still kept it heard");
+    TEST_ASSERT_EQUAL_UINT(0, HAL::Platform::restartCountForTest);
+}
+
 // Person at work
 // Given a phone is connected to the rescue AP
 // When a reconnection attempt is due
@@ -503,6 +575,7 @@ int main(int, char**) {
     RUN_TEST(test_rescue_opens_when_never_connected_since_boot);
     RUN_TEST(test_rescue_keeps_trying_and_closes_when_the_network_returns);
     RUN_TEST(test_rescue_searches_at_most_once_a_minute);
+    RUN_TEST(test_rescue_searches_keep_the_ap_heard);
     RUN_TEST(test_rescue_does_not_cut_off_a_connected_phone);
     RUN_TEST(test_new_settings_are_stored_and_the_rescue_ap_closes);
     RUN_TEST(test_the_outage_stores_nothing);
