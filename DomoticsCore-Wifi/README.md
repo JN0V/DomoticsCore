@@ -70,7 +70,7 @@ Integration tips:
 ## Platform Notes
 
 ### ESP32
-- One radio, shared: the AP and the station run together, on one channel. Once the station is connected, the AP moves to its network's channel; while the station searches, the AP goes unheard for a few seconds.
+- One radio, shared: the AP and the station run together, on one channel. Once the station is connected, the AP moves to its network's channel; while the station searches, the AP goes unheard for a few seconds. Beside the rescue AP, with ESP-IDF 5.3 or later (`espressif32@8.0.0`), a search returns to the AP's channel for 150 ms (30 ms before) between two channels: a join started during a search works at the first try more often (joins from another ESP32; ESP32-C3: 14 of 20 against 3 of 20; ESP32: 25 of 26 against 2 of 10), but can still be refused: try again. Such a search takes about 4.5 s instead of 2.9 s; the page's network list, up to about 7.9 s instead of 5.1 s.
 - `updateWifiMode()` uses direct `StationAndAP` mode (no AP restart needed).
 
 ### ESP8266 — AP+STA Limitations

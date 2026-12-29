@@ -536,11 +536,29 @@ test('at every width a component\'s badge is whole', () => {
     }
 });
 
-test('under 768 px a component\'s name gives way to its badge and switch', () => {
-    const rules = phoneRules();
-    assert.match(rules['.components-card .comp-row'] || '', /grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto\s+auto/,
+test('at every width a component\'s name gives way to its badge and switch', () => {
+    // A long name with no space pushed every badge and switch out of the card
+    // on a tablet or a computer (#573): the rules must hold outside @media,
+    // and no block may take them back.
+    const outside = sel => allRules().filter(r => r.media === null && r.selectors.includes(sel)).map(r => r.body).join(';');
+    const row = outside('.components-card .comp-row');
+    const name = outside('.components-card .comp-name');
+    assert.match(row, /grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto\s+auto/,
         'the name keeps its whole width and pushes the badge and the switch out of the card');
-    assert.match(rules['.components-card .comp-name'] || '', /overflow-wrap:\s*anywhere/, 'a long name cannot wrap');
+    assert.match(name, /min-width:\s*0/, 'the name cannot shrink under its width');
+    assert.match(name, /overflow-wrap:\s*anywhere/, 'a long name cannot wrap');
+    assert.doesNotMatch(name, /text-overflow:\s*ellipsis|white-space:\s*nowrap/, 'a long name is cut, not wrapped');
+    for (const { media, selectors, body } of allRules()) {
+        if (media === null) continue;
+        if (selectors.includes('.components-card .comp-row')) {
+            assert.doesNotMatch(body, /grid-template-columns:\s*(?!minmax\(0,\s*1fr\)\s+auto\s+auto)/,
+                `the name's column cannot shrink again in @media ${media}`);
+        }
+        if (selectors.includes('.components-card .comp-name')) {
+            assert.doesNotMatch(body, /min-width:\s*(?!0\b)|overflow-wrap:\s*(?!anywhere)|white-space:\s*nowrap|text-overflow:\s*ellipsis/,
+                `the name stops wrapping in @media ${media}`);
+        }
+    }
 });
 
 test('under 768 px the file row shrinks with its card', () => {
