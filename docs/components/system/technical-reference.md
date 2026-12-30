@@ -1,7 +1,7 @@
 <!-- workline
 sources: [DomoticsCore-System/include/DomoticsCore/System.h, DomoticsCore-System/include/DomoticsCore/SystemConfig.h, DomoticsCore-System/include/DomoticsCore/SystemPersistence.h, DomoticsCore-System/include/DomoticsCore/SystemTelemetry.h, DomoticsCore-System/include/DomoticsCore/SystemWebUISetup.h, DomoticsCore-System/library.json]
 checked: 5adaa1e
-judged: 8a7fe02
+judged: 6c5691b
 verified: agent:documentalist
 -->
 # DomoticsCore-System -- Technical Reference
