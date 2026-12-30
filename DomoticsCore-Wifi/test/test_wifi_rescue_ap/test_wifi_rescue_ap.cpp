@@ -397,6 +397,162 @@ void test_rescue_searches_keep_the_ap_heard(void) {
     TEST_ASSERT_EQUAL_UINT(0, HAL::Platform::restartCountForTest);
 }
 
+// Joining during a search, the join itself (#555)
+// Given the rescue AP open with nobody on it, and a search running
+// When a client joins the AP during that search
+// Then the search ends at once, so that the rest of the join (handshake,
+//   address, page) happens with the radio on the AP's channel.
+// Clauses:
+// - during a search: a connect() for "Net" with the AP open and nobody on
+//   it, a second later a station on the AP
+// - ends at once: disconnect() in the same loop(), the component no longer
+//   connecting, the AP still up, no stopAP
+// - not again at once: no new connect() for the next 5 minutes with the
+//   client on the AP (the hold with a phone on it, as today)
+// - the next one at once: once the client leaves, a search for "Net"
+//   within 10 s (one reconnect tick), not a minute later
+// - never ended itself: a client joining during that search leaves it
+//   running (no disconnect), so a client that keeps joining cannot keep
+//   the device off its network
+// - the network back: it returns and the AP closes.
+// Cheapest wrong change: leave the search to its timeout -> no disconnect
+// in that loop().
+void test_a_client_joining_during_a_search_ends_it(void) {
+    openRescue();
+    const auto& st = HAL::WiFiImpl::stubWifiState();
+    HAL::WiFiImpl::setAPStationCountForTest(0);
+
+    unsigned connects = st.connectCalls;
+    int waited = 0;
+    while (st.connectCalls == connects && waited < 70) {
+        runFor(1000);
+        ++waited;
+    }
+    TEST_ASSERT_GREATER_THAN_UINT_MESSAGE(connects, st.connectCalls, "no search beside the rescue AP");
+    TEST_ASSERT_EQUAL_STRING("Net", st.lastConnectSSID.c_str());
+    TEST_ASSERT_TRUE(wifiPtr->isConnectionInProgress());
+
+    unsigned disconnects = st.disconnectCalls;
+    const unsigned stopBefore = st.stopAPCalls;
+    HAL::WiFiImpl::setAPStationCountForTest(1);
+    runFor(1000);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(disconnects + 1, st.disconnectCalls,
+                                   "the search went on with a client joining the rescue AP");
+    TEST_ASSERT_FALSE(wifiPtr->isConnectionInProgress());
+    TEST_ASSERT_TRUE(apUp());
+    TEST_ASSERT_EQUAL_UINT(stopBefore, st.stopAPCalls);
+
+    connects = st.connectCalls;
+    runFor(300000);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(connects, st.connectCalls, "a new search with the client on the AP");
+    TEST_ASSERT_TRUE(apUp());
+
+    HAL::WiFiImpl::setAPStationCountForTest(0);
+    waited = 0;
+    while (st.connectCalls == connects && waited < 10) {
+        runFor(1000);
+        ++waited;
+    }
+    TEST_ASSERT_GREATER_THAN_UINT_MESSAGE(connects, st.connectCalls,
+                                          "no search within 10 s once the client left a search it ended");
+    TEST_ASSERT_EQUAL_STRING("Net", st.lastConnectSSID.c_str());
+    TEST_ASSERT_TRUE(wifiPtr->isConnectionInProgress());
+
+    disconnects = st.disconnectCalls;
+    HAL::WiFiImpl::setAPStationCountForTest(1);
+    runFor(1000);
+    HAL::WiFiImpl::setAPStationCountForTest(0);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(disconnects, st.disconnectCalls,
+                                   "the search after an ended one was ended by a join too");
+    TEST_ASSERT_TRUE(wifiPtr->isConnectionInProgress());
+
+    HAL::WiFiImpl::setConnectedForTest(true);
+    runFor(30000);
+    TEST_ASSERT_FALSE_MESSAGE(apUp(), "the rescue AP stayed open with the network back");
+    TEST_ASSERT_TRUE(wifiPtr->isSTAConnected());
+}
+
+// A client that keeps joining (#555, review of #592)
+// Given the rescue AP open with nobody on it, and the network back: an
+//   attempt links 4 s after its connect()
+// When a client joins the AP every 4 s and leaves at once (a wrong password)
+// Then the device is on its network again soon after its first search: a
+//   join ends one search at most, never the one after it.
+// Clauses:
+// - a search ended: at least one disconnect() before the station links
+// - soon: the AP closed and the station connected within 20 s of the first
+//   search's start (on main, about 5 s: the 4 s link)
+// Cheapest wrong change: end every search a client joins -> each one is
+// ended before it links, and the AP stays open.
+void test_a_client_that_keeps_joining_does_not_keep_the_device_off_its_network(void) {
+    openRescue();
+    auto& st = HAL::WiFiImpl::stubWifiState();
+    HAL::WiFiImpl::setAPStationCountForTest(0);
+
+    unsigned connects = st.connectCalls;
+    int waited = 0;
+    while (st.connectCalls == connects && waited < 70) {
+        runFor(1000);
+        ++waited;
+    }
+    TEST_ASSERT_GREATER_THAN_UINT_MESSAGE(connects, st.connectCalls, "no search beside the rescue AP");
+    connects = st.connectCalls;
+    unsigned disconnects = st.disconnectCalls;
+    const unsigned disconnectsAtStart = disconnects;
+    int linkingSince = 0;
+    bool linking = true;
+    int t = 1;
+    for (; t <= 60 && apUp(); ++t) {
+        HAL::WiFiImpl::setAPStationCountForTest(t % 4 == 0 ? 1 : 0);
+        HAL::Platform::advanceMillisForTest(1000);
+        testCore->loop();
+        if (st.connectCalls != connects) { connects = st.connectCalls; linking = true; linkingSince = t; }
+        if (st.disconnectCalls != disconnects) { disconnects = st.disconnectCalls; linking = false; }
+        if (linking && t - linkingSince >= 4) HAL::WiFiImpl::setConnectedForTest(true);
+    }
+    HAL::WiFiImpl::setAPStationCountForTest(0);
+    TEST_ASSERT_GREATER_THAN_UINT_MESSAGE(disconnectsAtStart, st.disconnectCalls,
+                                          "no search was ended by the client's join");
+    TEST_ASSERT_FALSE_MESSAGE(apUp(), "the rescue AP still open a minute after the network came back");
+    TEST_ASSERT_LESS_OR_EQUAL_INT_MESSAGE(20, t, "the network joined more than 20 s after the first search");
+    TEST_ASSERT_TRUE(wifiPtr->isSTAConnected());
+}
+
+// Linked, waiting for its address (review of #592)
+// Given the rescue AP open with nobody on it, and a search that has linked
+//   the station to its network, its address not yet got
+// When a client joins the AP then
+// Then the attempt goes on: no disconnect(), still connecting; once its
+//   address comes, the AP closes.
+// Cheapest wrong change: drop the "not linked" guard -> a disconnect().
+void test_a_join_leaves_a_linked_station_alone(void) {
+    openRescue();
+    const auto& st = HAL::WiFiImpl::stubWifiState();
+    HAL::WiFiImpl::setAPStationCountForTest(0);
+
+    unsigned connects = st.connectCalls;
+    int waited = 0;
+    while (st.connectCalls == connects && waited < 70) {
+        runFor(1000);
+        ++waited;
+    }
+    TEST_ASSERT_GREATER_THAN_UINT_MESSAGE(connects, st.connectCalls, "no search beside the rescue AP");
+    TEST_ASSERT_TRUE(wifiPtr->isConnectionInProgress());
+
+    HAL::WiFiImpl::setLinkedForTest(true);
+    const unsigned disconnects = st.disconnectCalls;
+    HAL::WiFiImpl::setAPStationCountForTest(1);
+    runFor(1000);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(disconnects, st.disconnectCalls,
+                                   "a station linked to its network was cut by a join");
+    TEST_ASSERT_TRUE(wifiPtr->isConnectionInProgress());
+
+    HAL::WiFiImpl::setConnectedForTest(true);
+    runFor(5000);
+    TEST_ASSERT_FALSE_MESSAGE(apUp(), "the rescue AP stayed open with the network back");
+    TEST_ASSERT_TRUE(wifiPtr->isSTAConnected());
+}
+
 // Person at work
 // Given a phone is connected to the rescue AP
 // When a reconnection attempt is due
@@ -576,6 +732,9 @@ int main(int, char**) {
     RUN_TEST(test_rescue_keeps_trying_and_closes_when_the_network_returns);
     RUN_TEST(test_rescue_searches_at_most_once_a_minute);
     RUN_TEST(test_rescue_searches_keep_the_ap_heard);
+    RUN_TEST(test_a_client_joining_during_a_search_ends_it);
+    RUN_TEST(test_a_client_that_keeps_joining_does_not_keep_the_device_off_its_network);
+    RUN_TEST(test_a_join_leaves_a_linked_station_alone);
     RUN_TEST(test_rescue_does_not_cut_off_a_connected_phone);
     RUN_TEST(test_new_settings_are_stored_and_the_rescue_ap_closes);
     RUN_TEST(test_the_outage_stores_nothing);

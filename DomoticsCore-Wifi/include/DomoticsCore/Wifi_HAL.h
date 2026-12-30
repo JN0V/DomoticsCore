@@ -95,6 +95,9 @@ inline bool startAP(const char* ssid, const char* password = nullptr) { return W
 inline void stopAP() { WiFiImpl::stopAP(); }
 inline Status getStatus() { return WiFiImpl::getStatus(); }
 inline bool isConnected() { return WiFiImpl::isConnected(); }
+// The station is associated with its network, its address got or not yet
+// (ESP32: the link made, DHCP maybe still running). True when isConnected().
+inline bool isLinked() { return WiFiImpl::isLinked(); }
 inline String getLocalIP() { return WiFiImpl::getLocalIP(); }
 inline String getAPIP() { return WiFiImpl::getAPIP(); }
 inline String getSSID() { return WiFiImpl::getSSID(); }

@@ -149,6 +149,17 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   `HAL::WiFiHAL::connect()` takes a third argument for it, `keepAPHeard`,
   false by default, and `HAL::WiFiHAL::keepAPHeardWhileSearching(false)`
   restores them without a connect.
+- WiFi: beside the rescue access point (`rescueAPDelay`), a client that joins
+  it while the device searches for its lost network now ends that search at
+  once (a `disconnect()`), so that the rest of the join (its handshake, its
+  address, the page) happens with the radio on the access point's channel;
+  not once the station is linked to its network, its address got or not
+  (`HAL::WiFiHAL::isLinked()`, new). The next search starts as soon as nobody
+  is on the access point (one rescue delay later while someone stays), and a
+  join never ends it: a client that keeps joining and leaving ends one search
+  at most. A search started with someone already on it (new settings saved
+  through the page), or running when the access point opens, is left to
+  run (#555).
 
 ## [2.14.1](https://github.com/JN0V/DomoticsCore/compare/v2.14.0...v2.14.1) (2026-12-23)
 

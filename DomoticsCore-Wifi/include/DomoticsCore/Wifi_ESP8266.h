@@ -67,6 +67,8 @@ inline WiFiHAL::Status getStatus() {
 }
 
 inline bool isConnected() { return WiFi.status() == WL_CONNECTED; }
+// No rescue AP on the ESP8266, the only user of the link alone: the address counts.
+inline bool isLinked() { return isConnected(); }
 inline String getLocalIP() { return WiFi.localIP().toString(); }
 inline String getAPIP() { return WiFi.softAPIP().toString(); }
 inline String getSSID() { return WiFi.SSID(); }
