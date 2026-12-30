@@ -19,6 +19,8 @@
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
 #include <string.h>
 #include <lwip/netdb.h>
+#include <lwip/dns.h>
+#include <lwip/tcpip.h>
 #endif
 
 namespace DomoticsCore {
@@ -67,14 +69,26 @@ constexpr uint16_t kTlsSocketTimeoutS = DOMOTICS_MQTT_TLS_SOCKET_TIMEOUT_S;
  * most of the time the network is down or just back, and lwIP's sntp_stop()
  * does not withdraw it, so no moment for that clear is safe from loop().
  *
- * A literal is read as the core reads it; a name is asked of lwIP's own
- * getaddrinfo(), which runs the lookup in the TCP/IP thread under its lock,
- * as the core's does once the clear is past. It prefers IPv4, as the core
- * does unless an interface has a global IPv6 address (then the core asks for
- * IPv6 first), and blocks loop() as long as the lookup lasts, as the core's.
+ * A literal is read as the core reads it. Before a name, lwIP's DNS cache is
+ * cleared under lwIP's own lock (LOCK_TCPIP_CORE), so an address cached before
+ * the Wi-Fi was lost or the addresses changed is asked again, as the core
+ * meant, and the lookups the clear calls back restart under that lock, which
+ * lwIP accepts. The lock is released before the lookup: the name is then
+ * asked of lwIP's own getaddrinfo(), which runs the lookup in the TCP/IP
+ * thread under its lock, as the core's does once the clear is past. It
+ * prefers IPv4, as the core does unless an interface has a global IPv6
+ * address (then the core asks for IPv6 first), and blocks loop() as long as
+ * the lookup lasts, as the core's.
  */
+inline void clearDnsCacheLocked() {
+    LOCK_TCPIP_CORE();
+    dns_clear_cache();
+    UNLOCK_TCPIP_CORE();
+}
+
 inline bool resolveBroker(const char* host, IPAddress& result) {
     if (result.fromString(host)) return true;
+    clearDnsCacheLocked();
     struct addrinfo hints;
     memset(&hints, 0, sizeof(hints));
     hints.ai_family = AF_UNSPEC;
