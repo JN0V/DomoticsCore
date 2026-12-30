@@ -16,6 +16,7 @@ inline int lwip_getaddrinfo(const char* nodename, const char* servname,
     (void)servname;
     (void)hints;
     esp32_fakes::calls.trace += std::string("getaddrinfo(") + nodename + ") ";
+    if (esp32_fakes::calls.coreLocked) ++esp32_fakes::calls.lockMisuses;  // would deadlock
     if (esp32_fakes::calls.dnsFails) return EAI_FAIL;
     static struct sockaddr_in addr;
     static struct addrinfo ai;
