@@ -338,8 +338,9 @@ domotics->getCore().addComponent(std::move(ntp));
 ## Tips
 
 ### Development
-- Use `CORE_DEBUG_LEVEL=4` for development
-- Use `CORE_DEBUG_LEVEL=2` for production
+- Use `build_flags = -DCORE_DEBUG_LEVEL=4` in your environment of `platformio.ini` for development
+- Use `build_flags = -DCORE_DEBUG_LEVEL=2` there for production
+- Keep `build_unflags = -DCORE_DEBUG_LEVEL=0` beside it, as in the snippets above: espressif32 8.0.0 adds that flag after yours, and without the line every log line is compiled out
 - Connect via telnet for live debugging
 - Use `level` command to change log level at runtime
 
