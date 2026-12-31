@@ -4,6 +4,7 @@
 #include "DomoticsCore/WebUI/AsyncWebServerMinimum.h"  // <ESPAsyncWebServer.h>, 3.11.2 or later
 #include <AsyncEventSource.h>
 #include <functional>
+#include <vector>
 #include "DomoticsCore/Logger.h"
 #include "WebUIConfig.h"
 #include "DomoticsCore/WebUI_HAL.h"  // WEBUI_MAX_WS_CLIENTS
@@ -51,6 +52,10 @@ private:
     // The connected SSE pages, kept from the source's connect and disconnect
     // callbacks (the library's task) and read from loop()'s, under sseLock_.
     AsyncEventSourceClient* sseClients_[WEBUI_MAX_WS_CLIENTS] = {};
+    // Every open SSE page, watched or not, for closeAllConnections() alone:
+    // a page past WEBUI_MAX_WS_CLIENTS is closed too, as the source's close()
+    // did. Kept with the slots, under sseLock_.
+    std::vector<AsyncEventSourceClient*> openPages_;
     HAL::Platform::RecursiveLock sseLock_;
 
     // Notices raised by any task, sent by loop() once every page is free.
@@ -147,11 +152,10 @@ public:
         if (sseSource) wifiNoticeDue_ = true;
     }
 
-    // Closes each watched page, one at a time (#591). Never through the
-    // source's close(): in ESPAsyncWebServer 3.12.1 it walks its page list
-    // while each page's close frees that page from it, and reads the freed
-    // one. A page past WEBUI_MAX_WS_CLIENTS is not watched: it is left open,
-    // to go with its connection.
+    // Closes each open page, one at a time (#591), a page past
+    // WEBUI_MAX_WS_CLIENTS too, as the source's close() did. Never through
+    // that close(): in ESPAsyncWebServer 3.12.1 it walks its page list while
+    // each page's close frees that page from it, and reads the freed one.
     //
     // sseLock_ is held from the check to each close: a page whose browser
     // leaves meanwhile waits in forgetClient() on the library's task, before
@@ -162,10 +166,9 @@ public:
         pollingClients = 0;
         if (!sseSource) return;
         HAL::Platform::LockGuard guard(sseLock_);
-        AsyncEventSourceClient* pages[WEBUI_MAX_WS_CLIENTS];
-        for (int i = 0; i < WEBUI_MAX_WS_CLIENTS; ++i) pages[i] = sseClients_[i];
+        std::vector<AsyncEventSourceClient*> pages(openPages_);
         for (auto* page : pages) {
-            if (page && stillWatched(page)) page->close();  // forgetClient() frees its slot
+            if (stillOpen(page)) page->close();  // forgetClient() forgets it
         }
     }
 
@@ -216,6 +219,7 @@ public:
 private:
     void watchClient(AsyncEventSourceClient* client) {
         HAL::Platform::LockGuard guard(sseLock_);
+        openPages_.push_back(client);
         for (auto*& slot : sseClients_) {
             if (!slot) { slot = client; return; }
         }
@@ -227,13 +231,16 @@ private:
         for (auto*& slot : sseClients_) {
             if (slot == client) slot = nullptr;
         }
+        for (auto it = openPages_.begin(); it != openPages_.end(); ++it) {
+            if (*it == client) { openPages_.erase(it); break; }
+        }
     }
 
-    // True while the page still holds a slot: it has not left since it was read.
-    bool stillWatched(AsyncEventSourceClient* client) {
+    // True while the page is still open: it has not left since it was read.
+    bool stillOpen(AsyncEventSourceClient* client) {
         HAL::Platform::LockGuard guard(sseLock_);
-        for (auto* slot : sseClients_) {
-            if (slot == client) return true;
+        for (auto* page : openPages_) {
+            if (page == client) return true;
         }
         return false;
     }

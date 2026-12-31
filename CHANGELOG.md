@@ -105,8 +105,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 - WebUI: turning the access point off with a page open no longer goes through
   `AsyncEventSource::close()`, which in ESPAsyncWebServer 3.12.1 reads a page it
-  has just freed (#591). `closeAllConnections()` closes each watched page on
-  its own; a page past `WEBUI_MAX_WS_CLIENTS` is left to go with its connection.
+  has just freed (#591). `closeAllConnections()` closes each open page on its
+  own, a page past `WEBUI_MAX_WS_CLIENTS` too.
 - Docs: the ESP32 snippets of the README and the getting-started page set
   `build_flags = -DCORE_DEBUG_LEVEL=3` beside their `build_unflags`, so a
   sketch built with them keeps its information and warning lines; the
