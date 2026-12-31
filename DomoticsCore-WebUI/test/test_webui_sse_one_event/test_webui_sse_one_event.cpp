@@ -118,6 +118,85 @@ void test_closing_all_pages_frees_every_slot() {
     TEST_ASSERT_TRUE_MESSAGE(h.handler.anyClientHolding(), "a page after close() is not watched");
 }
 
+// issue #591: closing all pages goes round the source's close(), which in the
+// library reads a page it has just freed; a page connects again after.
+void test_closing_all_pages_reads_no_freed_page() {
+    Handler h;
+    h.sse->connectClient();
+    h.handler.closeAllConnections();
+    TEST_ASSERT_EQUAL_UINT32(0, (uint32_t)h.sse->count());
+    TEST_ASSERT_FALSE_MESSAGE(h.sse->closeReadFreedClient,
+                              "closed through the source's close(): the library reads a freed page");
+    AsyncEventSourceClient* page = h.holdingPage();
+    h.handler.broadcast(String("{\"a\":1}"));
+    TEST_ASSERT_EQUAL_UINT32(1, (uint32_t)page->packetsWaiting());
+    TEST_ASSERT_TRUE(h.handler.anyClientHolding());
+}
+
+// On an ESP8266 a page's close() frees it later: closing all returns at once,
+// each page closed once, and their slots free when the stack frees them.
+void test_closing_all_pages_closed_later_frees_their_slots() {
+    Handler h;
+    for (int i = 0; i < WEBUI_MAX_WS_CLIENTS; ++i) h.holdingPage()->deferClose = true;
+    h.handler.broadcast(String("{\"a\":1}"));
+    h.handler.closeAllConnections();
+    for (auto& c : h.sse->clients) TEST_ASSERT_TRUE(c.closing);
+    TEST_ASSERT_FALSE(h.sse->closeReadFreedClient);
+    h.sse->finishClosing();
+    TEST_ASSERT_EQUAL_UINT32(0, (uint32_t)h.sse->count());
+    TEST_ASSERT_FALSE(h.handler.anyClientHolding());
+    AsyncEventSourceClient* page = h.holdingPage();
+    h.handler.broadcast(String("{\"b\":1}"));
+    TEST_ASSERT_TRUE_MESSAGE(h.handler.anyClientHolding(), "a page after the close is not watched");
+    (void)page;
+}
+
+// issue #591, review: each page is closed with the slots' lock still held
+// from its check, so a page whose browser leaves meanwhile waits in
+// forgetClient(), on the library's task, until the close is done: the page
+// closed is never one the library has freed.
+void test_closing_all_pages_closes_each_under_the_lock() {
+    Handler h;
+    size_t depthAtClose[2] = {0, 0};
+    for (int i = 0; i < 2; ++i) {
+        AsyncEventSourceClient* page = h.sse->connectClient();
+        size_t* seen = &depthAtClose[i];
+        page->onClose = [seen]() { *seen = HAL::Platform::s_stubLockDepth; };
+    }
+    h.handler.closeAllConnections();
+    TEST_ASSERT_EQUAL_UINT32(0, (uint32_t)h.sse->count());
+    for (size_t d : depthAtClose) {
+        TEST_ASSERT_TRUE_MESSAGE(d > 0, "a page closed with the lock let go since its check");
+    }
+    TEST_ASSERT_EQUAL_UINT32(0, (uint32_t)HAL::Platform::s_stubLockDepth);
+}
+
+// issue #591, review: a page past WEBUI_MAX_WS_CLIENTS holds no slot, and is
+// closed all the same, as the source's close() closed every page.
+void test_closing_all_pages_closes_the_pages_past_the_slots() {
+    Handler h;
+    for (int i = 0; i < WEBUI_MAX_WS_CLIENTS + 2; ++i) h.sse->connectClient();
+    h.handler.closeAllConnections();
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(0, (uint32_t)h.sse->count(), "a page past the slots is left open");
+    TEST_ASSERT_FALSE(h.sse->closeReadFreedClient);
+    AsyncEventSourceClient* page = h.holdingPage();
+    h.handler.broadcast(String("{\"a\":1}"));
+    TEST_ASSERT_EQUAL_UINT32(1, (uint32_t)page->packetsWaiting());
+    TEST_ASSERT_TRUE_MESSAGE(h.handler.anyClientHolding(), "a page after the close is not watched");
+}
+
+// The same with closes the stack finishes later: each page closed once.
+void test_closing_all_pages_closed_later_closes_the_pages_past_the_slots() {
+    Handler h;
+    for (int i = 0; i < WEBUI_MAX_WS_CLIENTS + 2; ++i) h.sse->connectClient()->deferClose = true;
+    h.handler.closeAllConnections();
+    for (auto& c : h.sse->clients) TEST_ASSERT_TRUE_MESSAGE(c.closing, "a page past the slots is not closed");
+    h.sse->finishClosing();
+    TEST_ASSERT_EQUAL_UINT32(0, (uint32_t)h.sse->count());
+    h.handler.closeAllConnections();  // nothing left to close: reads no page
+    TEST_ASSERT_FALSE(h.sse->closeReadFreedClient);
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_a_page_past_the_slots_holds_nobody);
@@ -125,5 +204,10 @@ int main(int, char**) {
     RUN_TEST(test_the_due_update_is_kept_through_the_wait);
     RUN_TEST(test_a_notice_with_no_page_is_dropped);
     RUN_TEST(test_closing_all_pages_frees_every_slot);
+    RUN_TEST(test_closing_all_pages_reads_no_freed_page);
+    RUN_TEST(test_closing_all_pages_closed_later_frees_their_slots);
+    RUN_TEST(test_closing_all_pages_closes_each_under_the_lock);
+    RUN_TEST(test_closing_all_pages_closes_the_pages_past_the_slots);
+    RUN_TEST(test_closing_all_pages_closed_later_closes_the_pages_past_the_slots);
     return UNITY_END();
 }

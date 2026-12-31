@@ -52,6 +52,24 @@ void test_ap_disabled_closes_the_connections() {
     TEST_ASSERT_EQUAL_UINT32(0, (uint32_t)f.sse->count());
 }
 
+// issue #591: the access point goes off with a page open. The page's stream
+// closes without the source's close(), which in the library reads the page it
+// has just freed, and a page connects again afterwards.
+void test_ap_disabled_with_a_page_open_reads_no_freed_page() {
+    Fixture f;
+    f.sse->connectClient();
+    f.publishAp(false);
+    TEST_ASSERT_EQUAL_UINT32(0, (uint32_t)f.sse->count());
+    TEST_ASSERT_FALSE_MESSAGE(f.sse->closeReadFreedClient,
+                              "closed through the source's close(): the library reads a freed page");
+    f.publishAp(true);
+    f.sse->connectClient();
+    TEST_ASSERT_EQUAL_UINT32(1, (uint32_t)f.sse->count());
+    f.publishAp(false);
+    TEST_ASSERT_EQUAL_UINT32(0, (uint32_t)f.sse->count());
+    TEST_ASSERT_FALSE(f.sse->closeReadFreedClient);
+}
+
 void test_ap_enabled_keeps_the_connections() {
     Fixture f;
     f.sse->connectClient();
@@ -440,6 +458,7 @@ int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_the_topic_is_the_one_wifi_publishes);
     RUN_TEST(test_ap_disabled_closes_the_connections);
+    RUN_TEST(test_ap_disabled_with_a_page_open_reads_no_freed_page);
     RUN_TEST(test_ap_enabled_keeps_the_connections);
     RUN_TEST(test_page_header_uptime_ten_minutes_after_start);
     RUN_TEST(test_page_header_uptime_after_fifty_days);
