@@ -796,6 +796,16 @@ inline void MQTTComponent::rebuildClientIfNeeded() {
     clientCa_ = config.caCert;
 }
 
+// The will topic a client id gives by default: the id, each `#` and `+` (MQTT
+// wildcards, which a broker refuses in a topic one publishes to) as `_`, then
+// `/status`. An id with neither keeps `{clientId}/status`.
+inline String MQTTComponent::defaultWillTopic(const String& clientId) {
+    String topic = clientId;
+    topic.replace("#", "_");
+    topic.replace("+", "_");
+    return topic + "/status";
+}
+
 // An empty client id or will topic means the generated one; a will topic that
 // was the previous id's default follows a new id.
 inline void MQTTComponent::normalizeConfig(const String& previousClientId) {
@@ -803,9 +813,9 @@ inline void MQTTComponent::normalizeConfig(const String& previousClientId) {
         config.clientId = generateClientId();
     }
     const bool wasDefaultWill = !previousClientId.isEmpty() &&
-                                config.lwtTopic == previousClientId + "/status";
+                                config.lwtTopic == defaultWillTopic(previousClientId);
     if (config.enableLWT && (config.lwtTopic.isEmpty() || wasDefaultWill)) {
-        config.lwtTopic = config.clientId + "/status";
+        config.lwtTopic = defaultWillTopic(config.clientId);
     }
     if (config.lwtQoS > 2) {
         DLOG_W(LOG_MQTT, "Invalid lwtQoS %u, clamping to 2", config.lwtQoS);

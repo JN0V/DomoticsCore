@@ -73,7 +73,7 @@ struct MQTTConfig {
 
     // Last Will
     bool enableLWT;             // Default: true
-    String lwtTopic;            // Default: "{clientId}/status"
+    String lwtTopic;            // Default: "{clientId}/status", each `#` and `+` of the id as `_`
     String lwtMessage;          // Default: "offline"
     uint8_t lwtQoS;             // Default: 1
     bool lwtRetain;             // Default: true

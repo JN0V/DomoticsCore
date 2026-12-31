@@ -125,7 +125,7 @@ struct MQTTConfig {
 
     // Last Will Testament
     bool enableLWT;             // Enable LWT
-    String lwtTopic;            // LWT topic (defaults to {clientId}/status)
+    String lwtTopic;            // LWT topic (defaults to {clientId}/status, each `#` and `+` of the id as `_`)
     String lwtMessage;          // LWT message ("offline")
     uint8_t lwtQoS;             // LWT QoS level (0-2)
     bool lwtRetain;             // Retain LWT message

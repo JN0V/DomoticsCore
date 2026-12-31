@@ -104,7 +104,7 @@ struct MQTTConfig {
 
     // Last Will and Testament
     bool enableLWT = true;                  ///< Enable Last Will Testament
-    String lwtTopic = "";                   ///< LWT topic (defaults to {clientId}/status)
+    String lwtTopic = "";                   ///< LWT topic (defaults to {clientId}/status, each `#` and `+` of the id as `_`; a topic set here is kept as is)
     String lwtMessage = "offline";          ///< LWT message payload
     uint8_t lwtQoS = 1;                     ///< LWT QoS level (0, 1, or 2)
     bool lwtRetain = true;                  ///< Retain LWT message
@@ -553,6 +553,7 @@ private:
     void updateStatistics();
     String generateClientId();
     void normalizeConfig(const String& previousClientId);
+    static String defaultWillTopic(const String& clientId);
     void rebuildClientIfNeeded();
     static bool sameSession(const MQTTConfig& a, const MQTTConfig& b);
     

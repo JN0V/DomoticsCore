@@ -41,7 +41,7 @@ verified: agent:documentalist
 explicit MQTTComponent(const MQTTConfig& config = MQTTConfig());
 ```
 
-Creates the component. If `config.clientId` is empty, a client ID is auto-generated from the chip ID in the format `{platform}-{chipId}`. If LWT is enabled and `config.lwtTopic` is empty, it defaults to `{clientId}/status`.
+Creates the component. If `config.clientId` is empty, a client ID is auto-generated from the chip ID in the format `{platform}-{chipId}`. If LWT is enabled and `config.lwtTopic` is empty, it defaults to `{clientId}/status`, with each `#` and `+` of the id replaced by `_` (MQTT forbids those wildcards in a topic one publishes to, and a broker refuses the connection): the client id `Tank #2` gives `Tank _2/status`, while the client id itself is sent as typed. An id with neither character keeps `{clientId}/status`, and a `lwtTopic` the application sets is never rewritten.
 
 ### Destructor
 
@@ -215,7 +215,7 @@ void setConfig(const MQTTConfig& cfg);
 Replaces the current configuration, normalised the way the constructor normalises it:
 
 - An empty `clientId` means the generated one, so a stored empty value never reaches the broker as an empty id (the broker would invent a new id at every connection, and a reconnection would never take over the previous session).
-- An empty `lwtTopic` means `{clientId}/status`, and a `lwtTopic` that was the previous id's default follows a new `clientId`. A topic the application named stays.
+- An empty `lwtTopic` means `{clientId}/status`, each `#` and `+` of the id as `_`, and a `lwtTopic` that was the previous id's default follows a new `clientId`. A topic the application named stays.
 - `lwtQoS` above 2 is clamped to 2.
 
 Everything the connection carries — broker, port, TLS, keep-alive, credentials, client id and the Last Will fields — is read at connect time, so a configuration applied after `begin()` (which is when persistence applies it) reaches the next session. If one of those fields changes while `Connected` — or while a connection attempt is under way — the next `loop()` closes the session cleanly and opens a new one; other fields change nothing on the wire. A changed `useTLS` or `caCert` rebuilds the client in `loop()` before that reconnection, never from `connect()`, which may run on the web server's task.
@@ -257,7 +257,7 @@ All fields with their types, defaults, and descriptions:
 | `clientId` | `String` | `""` | Client identifier (auto-generated if empty) |
 | `keepAlive` | `uint16_t` | `60` | Keep-alive interval in seconds |
 | `enableLWT` | `bool` | `true` | Enable Last Will and Testament |
-| `lwtTopic` | `String` | `""` | LWT topic (defaults to `{clientId}/status`) |
+| `lwtTopic` | `String` | `""` | LWT topic (defaults to `{clientId}/status`, each `#` and `+` of the id as `_`) |
 | `lwtMessage` | `String` | `"offline"` | LWT payload |
 | `lwtQoS` | `uint8_t` | `1` | LWT QoS level |
 | `lwtRetain` | `bool` | `true` | Retain the LWT message |
