@@ -151,6 +151,26 @@ void test_closing_all_pages_closed_later_frees_their_slots() {
     (void)page;
 }
 
+// issue #591, review: each page is closed with the slots' lock still held
+// from its check, so a page whose browser leaves meanwhile waits in
+// forgetClient(), on the library's task, until the close is done: the page
+// closed is never one the library has freed.
+void test_closing_all_pages_closes_each_under_the_lock() {
+    Handler h;
+    size_t depthAtClose[2] = {0, 0};
+    for (int i = 0; i < 2; ++i) {
+        AsyncEventSourceClient* page = h.sse->connectClient();
+        size_t* seen = &depthAtClose[i];
+        page->onClose = [seen]() { *seen = HAL::Platform::s_stubLockDepth; };
+    }
+    h.handler.closeAllConnections();
+    TEST_ASSERT_EQUAL_UINT32(0, (uint32_t)h.sse->count());
+    for (size_t d : depthAtClose) {
+        TEST_ASSERT_TRUE_MESSAGE(d > 0, "a page closed with the lock let go since its check");
+    }
+    TEST_ASSERT_EQUAL_UINT32(0, (uint32_t)HAL::Platform::s_stubLockDepth);
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_a_page_past_the_slots_holds_nobody);
@@ -160,5 +180,6 @@ int main(int, char**) {
     RUN_TEST(test_closing_all_pages_frees_every_slot);
     RUN_TEST(test_closing_all_pages_reads_no_freed_page);
     RUN_TEST(test_closing_all_pages_closed_later_frees_their_slots);
+    RUN_TEST(test_closing_all_pages_closes_each_under_the_lock);
     return UNITY_END();
 }

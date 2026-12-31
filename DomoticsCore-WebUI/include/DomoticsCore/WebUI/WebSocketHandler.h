@@ -152,14 +152,18 @@ public:
     // while each page's close frees that page from it, and reads the freed
     // one. A page past WEBUI_MAX_WS_CLIENTS is not watched: it is left open,
     // to go with its connection.
+    //
+    // sseLock_ is held from the check to each close: a page whose browser
+    // leaves meanwhile waits in forgetClient() on the library's task, before
+    // the library frees it, so the page closed here is never a freed one. The
+    // lock is recursive: the close's own forgetClient(), on this task, takes it
+    // again.
     void closeAllConnections() {
         pollingClients = 0;
         if (!sseSource) return;
+        HAL::Platform::LockGuard guard(sseLock_);
         AsyncEventSourceClient* pages[WEBUI_MAX_WS_CLIENTS];
-        {
-            HAL::Platform::LockGuard guard(sseLock_);
-            for (int i = 0; i < WEBUI_MAX_WS_CLIENTS; ++i) pages[i] = sseClients_[i];
-        }
+        for (int i = 0; i < WEBUI_MAX_WS_CLIENTS; ++i) pages[i] = sseClients_[i];
         for (auto* page : pages) {
             if (page && stillWatched(page)) page->close();  // forgetClient() frees its slot
         }

@@ -22,6 +22,7 @@
 
 #include "ESPAsyncWebServer.h"
 
+#include <functional>
 #include <list>
 
 class AsyncEventSource;
@@ -42,6 +43,9 @@ public:
     bool deferClose = false;
     /// True once close() was called and the page not yet freed.
     bool closing = false;
+    /// Run first in close(), before the page is freed: a test sees there
+    /// what the caller holds while it closes the page.
+    std::function<void()> onClose;
 
     /// The events sent to this client that it has not yet acknowledged.
     size_t packetsWaiting() const { return waiting_; }
@@ -149,6 +153,7 @@ private:
 };
 
 inline void AsyncEventSourceClient::close() {
+    if (onClose) onClose();
     if (!source_ || closing) return;
     closing = true;
     if (!deferClose) source_->disconnectClient(this);
