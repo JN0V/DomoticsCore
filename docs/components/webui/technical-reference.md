@@ -79,7 +79,7 @@ Constructs the component with the given configuration. Sets `metadata.name = "We
 | `getPort` | `uint16_t getPort() const` | Return the HTTP listen port. |
 | `getWebSocketClients` | `int getWebSocketClients() const` | Return the total number of connected clients (SSE + polling). |
 | `notifyWiFiNetworkChanged` | `void notifyWiFiNetworkChanged()` | Send a `wifi_network_changed` event to SSE clients, from the next loop pass once every page has acknowledged the last event. |
-| `closeAllWebSocketConnections` | `void closeAllWebSocketConnections()` | Close all SSE connections and reset polling client count. |
+| `closeAllWebSocketConnections` | `void closeAllWebSocketConnections()` | Close each watched SSE page, one at a time, and reset polling client count. A page past `WEBUI_MAX_WS_CLIENTS` is left to go with its connection. |
 
 ### Self-Registration (CachingWebUIProvider)
 
@@ -492,7 +492,7 @@ Manages real-time server-to-client communication. Dual-mode, decided at runtime 
 | `getClientCount` | `int getClientCount() const` | Total SSE + polling clients. |
 | `getSSEClientCount` | `int getSSEClientCount() const` | SSE-only client count. |
 | `notifyWiFiNetworkChanged` | `void notifyWiFiNetworkChanged()` | Raise a `wifi_network_changed` event; `loop()` sends it via SSE once every page has acknowledged the last event. |
-| `closeAllConnections` | `void closeAllConnections()` | Close all SSE connections and reset polling count. |
+| `closeAllConnections` | `void closeAllConnections()` | Close each watched SSE page through its own `close()`, never the source's (#591), and reset polling count. A page past `WEBUI_MAX_WS_CLIENTS` is left open. |
 | `broadcastSchemaChange` | `void broadcastSchemaChange(const String& componentName)` | Raise a `schema_changed` event when SSE clients are connected; `loop()` sends it once every page has acknowledged the last event. |
 | `broadcast` | `void broadcast(const String& message)` | Broadcast a string message via SSE. |
 | `broadcast` | `void broadcast(const char* buffer, size_t len)` | Broadcast a buffer via SSE. |

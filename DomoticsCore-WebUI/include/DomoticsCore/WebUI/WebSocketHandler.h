@@ -147,9 +147,22 @@ public:
         if (sseSource) wifiNoticeDue_ = true;
     }
 
+    // Closes each watched page, one at a time (#591). Never through the
+    // source's close(): in ESPAsyncWebServer 3.12.1 it walks its page list
+    // while each page's close frees that page from it, and reads the freed
+    // one. A page past WEBUI_MAX_WS_CLIENTS is not watched: it is left open,
+    // to go with its connection.
     void closeAllConnections() {
         pollingClients = 0;
-        if (sseSource) sseSource->close();
+        if (!sseSource) return;
+        AsyncEventSourceClient* pages[WEBUI_MAX_WS_CLIENTS];
+        {
+            HAL::Platform::LockGuard guard(sseLock_);
+            for (int i = 0; i < WEBUI_MAX_WS_CLIENTS; ++i) pages[i] = sseClients_[i];
+        }
+        for (auto* page : pages) {
+            if (page && stillWatched(page)) page->close();  // forgetClient() frees its slot
+        }
     }
 
     // Raises the notice; loop() sends it once every page has acknowledged.
@@ -210,6 +223,15 @@ private:
         for (auto*& slot : sseClients_) {
             if (slot == client) slot = nullptr;
         }
+    }
+
+    // True while the page still holds a slot: it has not left since it was read.
+    bool stillWatched(AsyncEventSourceClient* client) {
+        HAL::Platform::LockGuard guard(sseLock_);
+        for (auto* slot : sseClients_) {
+            if (slot == client) return true;
+        }
+        return false;
     }
 
     // Sends one due notice, if every page is free: one event a pass.
