@@ -807,13 +807,18 @@ inline String MQTTComponent::defaultWillTopic(const String& clientId) {
 }
 
 // An empty client id or will topic means the generated one; a will topic that
-// was the previous id's default follows a new id.
+// was the previous id's default follows a new id. The default as it was before
+// the cleaning (`{clientId}/status`, kept in flash by a device saved then) is
+// a default too: with a `#` or `+` in it, a broker refuses the connection.
 inline void MQTTComponent::normalizeConfig(const String& previousClientId) {
     if (config.clientId.isEmpty()) {
         config.clientId = generateClientId();
     }
-    const bool wasDefaultWill = !previousClientId.isEmpty() &&
-                                config.lwtTopic == defaultWillTopic(previousClientId);
+    const bool wasDefaultWill =
+        config.lwtTopic == config.clientId + "/status" ||
+        (!previousClientId.isEmpty() &&
+         (config.lwtTopic == defaultWillTopic(previousClientId) ||
+          config.lwtTopic == previousClientId + "/status"));
     if (config.enableLWT && (config.lwtTopic.isEmpty() || wasDefaultWill)) {
         config.lwtTopic = defaultWillTopic(config.clientId);
     }

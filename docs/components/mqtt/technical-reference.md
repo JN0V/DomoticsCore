@@ -215,7 +215,7 @@ void setConfig(const MQTTConfig& cfg);
 Replaces the current configuration, normalised the way the constructor normalises it:
 
 - An empty `clientId` means the generated one, so a stored empty value never reaches the broker as an empty id (the broker would invent a new id at every connection, and a reconnection would never take over the previous session).
-- An empty `lwtTopic` means `{clientId}/status`, each `#` and `+` of the id as `_`, and a `lwtTopic` that was the previous id's default follows a new `clientId`. A topic the application named stays.
+- An empty `lwtTopic` means `{clientId}/status`, each `#` and `+` of the id as `_`, and a `lwtTopic` that was the previous id's default follows a new `clientId`. The default as it was before that cleaning, `{clientId}/status` with the id as typed (what a device saved to flash then), counts as a default too and is replaced by the cleaned one: a broker refuses it when it holds a `#` or `+`. A topic the application named stays.
 - `lwtQoS` above 2 is clamped to 2.
 
 Everything the connection carries — broker, port, TLS, keep-alive, credentials, client id and the Last Will fields — is read at connect time, so a configuration applied after `begin()` (which is when persistence applies it) reaches the next session. If one of those fields changes while `Connected` — or while a connection attempt is under way — the next `loop()` closes the session cleanly and opens a new one; other fields change nothing on the wire. A changed `useTLS` or `caCert` rebuilds the client in `loop()` before that reconnection, never from `connect()`, which may run on the web server's task.
