@@ -1,7 +1,7 @@
 <!-- workline
 sources: [DomoticsCore-Wifi/include/DomoticsCore/INetworkProvider.h, DomoticsCore-Wifi/include/DomoticsCore/IPAddress_Stub.h, DomoticsCore-Wifi/include/DomoticsCore/WiFiServer_ESP32.h, DomoticsCore-Wifi/include/DomoticsCore/WiFiServer_ESP8266.h, DomoticsCore-Wifi/include/DomoticsCore/WiFiServer_HAL.h, DomoticsCore-Wifi/include/DomoticsCore/WiFiServer_Stub.h, DomoticsCore-Wifi/include/DomoticsCore/Wifi.h, DomoticsCore-Wifi/include/DomoticsCore/WifiEvents.h, DomoticsCore-Wifi/include/DomoticsCore/WifiWebUI.h, DomoticsCore-Wifi/include/DomoticsCore/Wifi_ESP32.h, DomoticsCore-Wifi/include/DomoticsCore/Wifi_ESP8266.h, DomoticsCore-Wifi/include/DomoticsCore/Wifi_HAL.h, DomoticsCore-Wifi/include/DomoticsCore/Wifi_Stub.h]
 checked: 636748e
-judged: 992d91b
+judged: 0ced3a9
 verified: agent:documentalist
 -->
 # DomoticsCore-Wifi -- Technical Reference
@@ -119,7 +119,7 @@ WifiComponent(const String& initialSsid = "", const String& initialPassword = ""
 - `staFallbackTimer_`: 30000 ms (disabled at start)
 - `rebootTimer_`: 1500 ms (disabled at start)
 
-Sets `metadata.name = "Wifi"`, `metadata.version = "1.8.1"`.
+Sets `metadata.name = "Wifi"`, `metadata.version = "1.8.2"`.
 
 ### Lifecycle Methods
 
@@ -558,5 +558,5 @@ Provides platform-independent `WiFiServer`, `WiFiClient`, and `IPAddress` types 
 |------|----------|---------------|
 | `WiFiServer_ESP32.h` | ESP32 | Type aliases to `::WiFiServer`, `::WiFiClient`, `::IPAddress` |
 | `WiFiServer_ESP8266.h` | ESP8266 | Type aliases to `::WiFiServer`, `::WiFiClient`, `::IPAddress` |
-| `WiFiServer_Stub.h` | Native | Full stub implementations with test helpers (`simulateClient()`, `simulateIncomingData()`) |
+| `WiFiServer_Stub.h` | Native | Full stub implementations with test helpers (`simulateClient()`, `simulateIncomingData()`, `setWriteFailsForTest()` to make every write return 0, `failedWritesForTest()` to count them) |
 | `IPAddress_Stub.h` | Native | Stub IP address class for native tests |
