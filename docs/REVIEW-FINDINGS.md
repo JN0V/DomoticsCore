@@ -1,5 +1,6 @@
 <!-- workline
 sources: []
+reader: 335c8d177ef3
 -->
 # DomoticsCore Documentation - Adversarial Review Findings
 

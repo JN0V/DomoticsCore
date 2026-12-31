@@ -4,6 +4,7 @@ checked: 436872f
 verified: agent:documentalist
 judged: 23b0933
 judged-in-parts: cff4019
+reader: ef8d984e1de4
 -->
 # DomoticsCore Documentation
 

@@ -2,6 +2,7 @@
 sources: [library.json, library.properties, DomoticsCore-Core/library.json, DomoticsCore-HomeAssistant/library.json, DomoticsCore-LED/library.json, DomoticsCore-MQTT/library.json, DomoticsCore-NTP/library.json, DomoticsCore-OTA/library.json, DomoticsCore-RemoteConsole/library.json, DomoticsCore-Storage/library.json, DomoticsCore-System/library.json, DomoticsCore-SystemInfo/library.json, DomoticsCore-WebUI/library.json, DomoticsCore-Wifi/library.json, DomoticsCore-System/include/DomoticsCore/System.h, DomoticsCore-System/include/DomoticsCore/SystemConfig.h, DomoticsCore-Core/include/DomoticsCore/Core.h, DomoticsCore-Core/include/DomoticsCore/IComponent.h, tools/check_versions.py, release-please-config.json]
 checked: d54dae8
 judged-in-parts: c9271a1
+reader: 36c7f313252b
 -->
 
 # DomoticsCore
@@ -118,27 +119,16 @@ it only through a flash over USB:
 7.1.3 line (Arduino core 2.0.17, ESP-IDF 4.4) has had no security fixes since July
 2024. Two things to know when you move to 8.0.0:
 
-- **Keep the logs.** 8.0.0's build script adds `-DCORE_DEBUG_LEVEL=0` after
-  the level your `build_flags` set, so every log line is compiled out. Set a
-  level in `build_flags` (`-DCORE_DEBUG_LEVEL=3`: errors, warnings and
-  information, as the snippets above and the examples) and add
-  `-DCORE_DEBUG_LEVEL=0` to `build_unflags` in each ESP32 environment, beside
-  what is already there (`build_unflags = -std=gnu++11 -DCORE_DEBUG_LEVEL=0`).
-  A line in `[env]` only is lost where an environment sets its own
-  `build_unflags`. The sign the unflag is missing: the build warns
-  `"CORE_DEBUG_LEVEL" redefined`. With no level in `build_flags` there is no
-  warning, and no log line either. For fewer lines, lower the level in
-  `build_flags`: `2` keeps warnings and errors, `1` errors only.
-- **Refresh a framework package installed before 2026-11-14.** The registry
-  rebuilt the 8.0.0 Arduino framework package on 2026-11-14 with `-Os`; a copy
-  installed earlier is kept and builds larger images (FullStack may no longer
-  fit its slot). Delete `packages/framework-arduinoespressif32` from your
-  PlatformIO folder (`~/.platformio`, or `%USERPROFILE%\.platformio` on
-  Windows); the next build installs the current one.
-  With another ESP32 platform installed too, `packages` holds one framework
-  folder per platform: 8.0.0's is `framework-arduinoespressif32@4.30312.x`
-  (the `version` in its `package.json` starts with `4.30312`). Delete that
-  one, and leave the other platform's.
+- **Keep the logs.** 8.0.0's build script adds `-DCORE_DEBUG_LEVEL=0` after the level your `build_flags` set, so every log line is compiled out.
+  - Set a level in `build_flags` (`-DCORE_DEBUG_LEVEL=3`: errors, warnings and information, as the snippets above and the examples).
+  - Add `-DCORE_DEBUG_LEVEL=0` to `build_unflags` in each ESP32 environment, beside what is already there (`build_unflags = -std=gnu++11 -DCORE_DEBUG_LEVEL=0`).
+  - A line in `[env]` only is lost where an environment sets its own `build_unflags`.
+  - The sign the unflag is missing: the build warns `"CORE_DEBUG_LEVEL" redefined`.
+  - With no level in `build_flags` there is no warning, and no log line either.
+  - For fewer lines, lower the level in `build_flags`: `2` keeps warnings and errors, `1` errors only.
+- **Refresh a framework package installed before 2026-11-14.** The registry rebuilt the 8.0.0 Arduino framework package on 2026-11-14 with `-Os`; a copy installed earlier is kept and builds larger images (FullStack may no longer fit its slot).
+  - Delete `packages/framework-arduinoespressif32` from your PlatformIO folder (`~/.platformio`, or `%USERPROFILE%\.platformio` on Windows); the next build installs the current one.
+  - With another ESP32 platform installed too, `packages` holds one framework folder per platform: 8.0.0's is `framework-arduinoespressif32@4.30312.x` (the `version` in its `package.json` starts with `4.30312`). Delete that one, and leave the other platform's.
 
 Installing only some components, or a local checkout: see [Installing from a checkout](docs/readme/installation.md).
 
