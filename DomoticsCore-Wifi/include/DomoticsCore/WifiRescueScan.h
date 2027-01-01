@@ -8,12 +8,15 @@ namespace WiFiHAL {
 
 // How long a search beside the rescue AP returns to the AP's channel between
 // two channels it searches: 150 ms, the most ESP-IDF allows (30 ms by
-// default). Measured on real boards (espressif32 8.0.0, #555, joins from
-// another ESP32), a join started during a search worked at the first try more
-// often (ESP32-C3: 14 of 20 against 3 of 20; ESP32: 25 of 26 against 2 of
-// 10), but can still be refused: the client tries again. Such a search takes
-// about 4.5 s instead of 2.9 s; the page's network list, up to about 7.9 s
-// instead of 5.1 s.
+// default). Measured on real boards (espressif32 8.0.0, #555), a join
+// started during a search worked at the first try more often on an ESP32
+// (25 of 26 against 2 of 10, joins from another ESP32). Not on an ESP32-C3:
+// with this dwell and the search ended by a join, 14 of 33 worked (2 of 5
+// from an ESP32, 12 of 28 from an ESP8266), against 7 of 33 without them,
+// while every join between two searches worked (29 of 29). So beside the
+// rescue AP the searches are also rare (Wifi.h, RESCUE_SEARCH_PERIOD_MS).
+// Such a search takes about 4.5 s instead of 2.9 s; the page's network
+// list, up to about 7.9 s instead of 5.1 s.
 constexpr uint8_t RESCUE_HOME_CHANNEL_DWELL_MS = 150; // the IDF field is a uint8_t
 
 /**

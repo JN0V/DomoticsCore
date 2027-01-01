@@ -123,15 +123,23 @@ private:
     // search: the radio leaves the AP's channel for it, and a client joining
     // then can be turned away) starts at most once in this long, from the
     // start of the last one. A search that finds no network is over in
-    // about 2.9 s (ESP32 and ESP32-C3, espressif32 8.0.0) and the radio is
-    // then back on the AP's channel by itself: the spacing makes the
-    // refusals rarer. Each search beside the rescue AP also returns to the
-    // AP's channel for 150 ms (30 ms before) between two channels
-    // (connect()'s keepAPHeard, ESP32): a join during it works at the first
-    // try more often, but can still be refused, and the search takes about
-    // 4.5 s (WifiRescueScan.h). A returning network is still found within
-    // this period and one attempt's timeout.
-    static constexpr uint32_t RESCUE_SEARCH_PERIOD_MS = 60000;
+    // about 4.5 s (ESP32 and ESP32-C3, espressif32 8.0.0, with the 150 ms
+    // returns to the AP's channel of WifiRescueScan.h) and the radio is
+    // then back on the AP's channel by itself. On a real ESP32-C3 a join
+    // started during a search was still refused about one time in two
+    // (#555, 19 of 33), one started between two searches never (29 of 29):
+    // so the searches are rare, 150 s apart, at most 4 in ten minutes
+    // instead of 10, which leaves the AP's channel to itself about 97 % of
+    // the time. A returning network is still joined within this period and
+    // one attempt: within 3 minutes, as #555 allows while the AP is open.
+    // 150 s is also the most that keeps 4 searches at most in ten minutes.
+    static constexpr uint32_t RESCUE_SEARCH_PERIOD_MS = 150000;
+    // The first search once the AP is open comes sooner, this long from the
+    // last one before it, as before #555: a network back just as the AP
+    // opened is found within a minute. With the 150 s after it, the searches
+    // in the AP's first ten minutes are still 4 at most (60, 210, 360, 510 s).
+    static constexpr uint32_t RESCUE_FIRST_SEARCH_MS = 60000;
+    bool rescueSearchedSinceOpen_ = false;   // a search has started since the AP opened
     // The running search beside the rescue AP may be ended by a join: it
     // started with nobody on the AP, and the search before it was not ended
     // so. If a client joins the AP while it runs, before the station is
@@ -383,7 +391,8 @@ public:
         // automatic ones are spaced (rescueAPHoldsSearch()): with a phone on
         // it, one a rescue delay, so a phone that stays joined never keeps
         // the device off its own network; with nobody on it, one a
-        // RESCUE_SEARCH_PERIOD_MS, or at once after a search ended by a join.
+        // RESCUE_SEARCH_PERIOD_MS (150 s; the first one 60 s), or at once
+        // after a search ended by a join.
         // Settings saved through the page are tried at once.
         if (rescueAttemptDue_ && !isConnecting && !isSTAConnected()) {
             rescueAttemptDue_ = false;
@@ -1131,6 +1140,7 @@ private:
         HAL::Platform::yield();
         if (HAL::WiFiHAL::startAP(name.c_str(), apPassword_.c_str())) {
             rescueAPOpen_ = true;
+            rescueSearchedSinceOpen_ = false;
             DLOG_I(LOG_WIFI, "WiFi lost for %u s: rescue AP open: %s (IP: %s)",
                    (unsigned)(rescueAPDelayMs_ / 1000), name.c_str(), HAL::WiFiHAL::getAPIP().c_str());
             emit(WifiEvents::EVENT_AP_ENABLED, true);
@@ -1145,13 +1155,14 @@ private:
 
     // The rescue AP is open and the last attempt is too young for the next
     // automatic one: younger than one rescue delay with a phone on the AP,
-    // than RESCUE_SEARCH_PERIOD_MS with nobody on it, unless a join ended it.
+    // than RESCUE_SEARCH_PERIOD_MS with nobody on it (RESCUE_FIRST_SEARCH_MS
+    // for the first one since the AP opened), unless a join ended it.
     bool rescueAPHoldsSearch() const {
         if (!rescueAPOpen_) return false;
         const uint32_t since = HAL::Platform::getMillis() - lastAttemptAt_;
         if (HAL::WiFiHAL::getAPStationCount() > 0) return since < rescueAPDelayMs_;
         if (rescueSearchEnded_) return false;
-        return since < RESCUE_SEARCH_PERIOD_MS;
+        return since < (rescueSearchedSinceOpen_ ? RESCUE_SEARCH_PERIOD_MS : RESCUE_FIRST_SEARCH_MS);
     }
 
     void closeRescueAP(const char* why) {
@@ -1289,6 +1300,7 @@ private:
         isConnecting = true;
         connectionStartTime = HAL::Platform::getMillis();
         lastAttemptAt_ = connectionStartTime;
+        if (rescueAPOpen_) rescueSearchedSinceOpen_ = true;
         rescueSearchMayEnd_ = rescueAPOpen_ && HAL::WiFiHAL::getAPStationCount() == 0 && !rescueSearchEnded_;
         rescueSearchEnded_ = false;
         lastAttemptSsid_ = ssid;

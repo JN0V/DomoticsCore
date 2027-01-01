@@ -142,8 +142,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   with ESP-IDF 5.3 or later (`espressif32@8.0.0`), a search for the lost
   network now returns to the access point's channel for 150 ms (30 ms before)
   between two channels: a join started during a search works at the first try
-  more often (joins from another ESP32; ESP32-C3: 14 of 20 against 3 of 20;
-  ESP32: 25 of 26 against 2 of 10), but can still be refused: try again. Such
+  more often on an ESP32 (joins from another ESP32: 25 of 26 against 2 of
+  10), but can still be refused: try again; on an ESP32-C3, not measurably
+  (14 of 33 against 7 of 33, see the entry on rarer searches below). Such
   a search takes about 4.5 s instead of 2.9 s; the page's network list, up to
   about 7.9 s instead of 5.1 s. The scan parameters in place before, the
   application's own included, come back as the access point closes (with the
@@ -164,6 +165,16 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   at most. A search started with someone already on it (new settings saved
   through the page), or running when the access point opens, is left to
   run (#555).
+- WiFi: beside the rescue access point (`rescueAPDelay`) with nobody on it,
+  the device now looks for its lost network 150 s apart instead of every
+  60 s: the first search about a minute after the access point opens, then
+  4 at most in ten minutes instead of about 10. On an ESP32-C3 a join
+  started during a search was still refused about one time in two (19 of
+  33), one between two searches never (29 of 29), so most joins now land
+  between two searches. **A network that comes back while the access point
+  is open may now take up to 3 minutes to be joined** (44 to 62 s before);
+  the access point then closes. With someone on the access point, and after
+  a search a join ended, the searches are as before (#555).
 
 ## [2.14.1](https://github.com/JN0V/DomoticsCore/compare/v2.14.0...v2.14.1) (2026-12-23)
 
