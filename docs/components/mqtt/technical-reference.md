@@ -3,6 +3,7 @@ sources: [DomoticsCore-MQTT/include/DomoticsCore/MQTT.h, DomoticsCore-MQTT/inclu
 checked: e927998
 judged: 830673b
 verified: agent:documentalist
+weighed: c60e9176a5a9
 -->
 # DomoticsCore-MQTT -- Technical Reference
 
