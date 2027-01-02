@@ -155,7 +155,7 @@ Stops connection attempts, releases a scan still in flight (`scanDelete()` and t
 
 | Method | Signature | Description |
 |--------|-----------|-------------|
-| `isSTAConnected()` | `bool isSTAConnected() const` | True if connected to a WiFi network in STA mode |
+| `isSTAConnected()` | `bool isSTAConnected() const` | True if connected to a WiFi network in STA mode: the core's status, except a connection that had an address and lost it while that status stayed connected (reason 2 on the ESP32, #621), which is a loss |
 | `isAPConnected()` | `bool isAPConnected() const` | Alias for `isAPEnabled()` |
 | `hasConnectivity()` | `bool hasConnectivity() const` | True if STA connected OR AP enabled |
 | `isConnected()` | `bool isConnected() const override` | INetworkProvider impl -- returns `hasConnectivity()` |
@@ -294,7 +294,7 @@ STA is disabled entirely to prevent WiFi SDK crashes. Config is saved with `auto
 The reconnection system is entirely non-blocking, complying with Constitution principle X (Non-Blocking Timer Pattern):
 
 1. **Connection attempt**: `startConnection()` calls `HAL::WiFiHAL::connect()` and sets `isConnecting = true`.
-2. **Polling**: `loop()` polls `HAL::WiFiHAL::isConnected()` every 100 ms via `connectionTimer`.
+2. **Polling**: `loop()` polls `isSTAConnected()` every 100 ms via `connectionTimer`. The ESP32 core can leave its status at connected after a disconnection with reason 2 ("authentication expired") while the address becomes 0.0.0.0: `loop()` follows the address while the status says connected, and a connection that lost it counts as lost, so the retry below and the rescue access point's count start at once. `startConnection()` then calls `HAL::WiFiHAL::disconnect()` before `connect()`, since the core's `begin()` does nothing on a connected status (#621).
 3. **Timeout**: If no connection after `connectionTimeout` (15 s by default), status is set to `TimeoutError`. The next attempt starts once `reconnectInterval` has elapsed.
 4. **Retry**: When disconnected and `shouldConnect = true`, `reconnectTimer` (5s) triggers a new attempt.
 5. **Heap guard**: `startConnection()` defers if free heap < 2500 bytes (WiFi.begin needs ~1.5-2KB).
