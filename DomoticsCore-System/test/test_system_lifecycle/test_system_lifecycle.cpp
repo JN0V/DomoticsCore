@@ -782,13 +782,19 @@ void test_telemetry_uptime_survives_the_millis_wrap(void) {
     TEST_ASSERT_EQUAL_UINT64(0x100000000ull + 0x1000u, t.uptimeMs());   // the last clock noted, past the wrap
 }
 
-void test_a_client_id_with_a_wildcard_disables_telemetry(void) {
-    // '+' and '#' are subscription wildcards; a broker drops the connection on a publish to them.
+void test_a_client_id_with_a_wildcard_publishes_on_cleaned_topics(void) {
+    // '+' and '#' are subscription wildcards; a broker drops the connection on a publish to them,
+    // so each becomes '_' in both topics, the rest of the id kept (#609).
     SystemTelemetry t;
-    TEST_ASSERT_FALSE(t.configure("esp32-#1", 60, 4096));
-    TEST_ASSERT_FALSE(t.configure("room+bench", 60, 4096));
-    TEST_ASSERT_FALSE(t.enabled());
+    TEST_ASSERT_TRUE(t.configure("esp32-#1", 60, 4096));
+    TEST_ASSERT_TRUE(t.enabled());
+    TEST_ASSERT_EQUAL_STRING("esp32-_1/telemetry", t.telemetryTopic());
+    TEST_ASSERT_EQUAL_STRING("esp32-_1/crash", t.crashTopic());
+    TEST_ASSERT_TRUE(t.configure("room+bench#+", 60, 4096));
+    TEST_ASSERT_EQUAL_STRING("room_bench__/telemetry", t.telemetryTopic());
+    TEST_ASSERT_EQUAL_STRING("room_bench__/crash", t.crashTopic());
     TEST_ASSERT_TRUE(t.configure("room-bench", 60, 4096));
+    TEST_ASSERT_EQUAL_STRING("room-bench/telemetry", t.telemetryTopic());
 }
 
 void test_every_entity_definition_reads_a_key_the_payload_carries(void) {
@@ -944,6 +950,20 @@ void test_an_over_long_client_id_disables_telemetry(void) {
     std::string ok(80, 'x');
     TEST_ASSERT_TRUE(t.configure(ok.c_str(), 60, 4096));
     TEST_ASSERT_EQUAL_size_t(80 + strlen("/telemetry"), strlen(t.telemetryTopic()));
+}
+
+void test_an_over_long_client_id_with_a_wildcard_stays_off(void) {
+    // 81 characters: the cleaning of '#' and '+' does not lift the length limit (#609).
+    SystemTelemetry t;
+    std::string id = "Tank #2" + std::string(74, 'x');
+    TEST_ASSERT_EQUAL_size_t(81, id.size());
+    TEST_ASSERT_FALSE(t.configure(id.c_str(), 60, 4096));
+    TEST_ASSERT_FALSE(t.enabled());
+    TEST_ASSERT_EQUAL_STRING("", t.telemetryTopic());
+    TEST_ASSERT_EQUAL_STRING("", t.crashTopic());
+    std::string ok = "Tank #2" + std::string(73, '+');
+    TEST_ASSERT_TRUE(t.configure(ok.c_str(), 60, 4096));
+    TEST_ASSERT_EQUAL_STRING(("Tank _2" + std::string(73, '_') + "/crash").c_str(), t.crashTopic());
 }
 
 void test_the_crash_publish_is_retained_and_may_queue(void) {
@@ -1112,6 +1132,7 @@ int main(int argc, char** argv) {
     RUN_TEST(test_a_refused_publish_is_counted_and_carried_by_the_next_payload);
     RUN_TEST(test_telemetry_interval_zero_publishes_nothing);
     RUN_TEST(test_an_over_long_client_id_disables_telemetry);
+    RUN_TEST(test_an_over_long_client_id_with_a_wildcard_stays_off);
     RUN_TEST(test_the_crash_publish_is_retained_and_may_queue);
     RUN_TEST(test_the_last_death_comes_from_the_persisted_record_when_storage_has_it);
     RUN_TEST(test_the_last_death_comes_from_rtc_without_storage);
@@ -1119,7 +1140,7 @@ int main(int argc, char** argv) {
     RUN_TEST(test_telemetry_rssi_is_null_without_a_station_link);
     RUN_TEST(test_telemetry_min_is_the_boot_long_minimum_across_ticks);
     RUN_TEST(test_telemetry_uptime_survives_the_millis_wrap);
-    RUN_TEST(test_a_client_id_with_a_wildcard_disables_telemetry);
+    RUN_TEST(test_a_client_id_with_a_wildcard_publishes_on_cleaned_topics);
     RUN_TEST(test_every_entity_definition_reads_a_key_the_payload_carries);
     RUN_TEST(test_a_crash_summary_with_no_promotion_text_formats_as_none);
     RUN_TEST(test_a_torn_persisted_death_publishes_two_fields_and_torn);
