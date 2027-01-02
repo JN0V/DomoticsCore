@@ -1,6 +1,6 @@
 {
   "name": "DomoticsCore-MQTT",
-  "version": "1.11.2",
+  "version": "1.11.3",
   "description": "DomoticsCore MQTT component (header-only) with EventBus communication, auto-reconnection, QoS support, and WebUI integration",
   "keywords": [
     "mqtt",

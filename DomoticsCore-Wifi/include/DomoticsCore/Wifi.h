@@ -181,7 +181,7 @@ public:
         rescueTimer_.disable();       // Only enabled while an outage is counted
         // Initialize component metadata immediately for dependency resolution
         metadata.name = "Wifi";
-        metadata.version = "1.8.2";  // x-release-please-version
+        metadata.version = "1.9.0";  // x-release-please-version
         metadata.author = "DomoticsCore";
         metadata.description = "Wifi connectivity management component";
     }

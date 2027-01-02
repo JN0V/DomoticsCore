@@ -1,6 +1,6 @@
 {
   "name": "DomoticsCore-OTA",
-  "version": "1.11.2",
+  "version": "1.11.3",
   "description": "DomoticsCore OTA component providing secure over-the-air firmware updates",
   "keywords": [
     "esp32",

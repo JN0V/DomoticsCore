@@ -137,7 +137,7 @@ public:
         : config(config) {
         // Initialize component metadata immediately for dependency resolution
         metadata.name = "HomeAssistant";
-        metadata.version = "2.7.2";  // x-release-please-version
+        metadata.version = "2.8.0";  // x-release-please-version
         metadata.author = "DomoticsCore";
         metadata.description = "Home Assistant MQTT Discovery integration";
         HA::cleanNodeId(this->config.nodeId);

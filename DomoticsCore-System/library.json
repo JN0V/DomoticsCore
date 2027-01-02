@@ -1,6 +1,6 @@
 {
   "name": "DomoticsCore-System",
-  "version": "1.12.1",
+  "version": "1.13.0",
   "description": "Complete ready-to-use system with automatic component orchestration",
   "keywords": [
     "esp32",
