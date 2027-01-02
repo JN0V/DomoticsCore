@@ -56,6 +56,13 @@ inline void setConnectedForTest(bool connected) { stubbedConnected = connected; 
 // Associated, the address not yet got (isLinked() without isConnected()).
 inline bool stubbedLinked = false;
 inline void setLinkedForTest(bool linked) { stubbedLinked = linked; }
+// The station's address, 0.0.0.0 (none) until a test sets one. Apart from
+// the connected flag, as on the ESP32 after a reason-2 loss (#621).
+inline String& stubbedLocalIP() {
+    static String ip("0.0.0.0");
+    return ip;
+}
+inline void setLocalIPForTest(const char* ip) { stubbedLocalIP() = ip ? String(ip) : String("0.0.0.0"); }
 
 // ---------------------------------------------------------------------------
 // Stateful mode / AP / connect record (TEST-4).
@@ -111,6 +118,7 @@ inline void resetWifiStateForTest() {
     stubWifiState() = StubWifiState();
     stubbedConnected = false;
     stubbedLinked = false;
+    stubbedLocalIP() = "0.0.0.0";
 }
 
 // ---------------------------------------------------------------------------
@@ -189,7 +197,7 @@ inline void stopAP() {
 inline WiFiHAL::Status getStatus() { return WiFiHAL::Status::NotSupported; }
 inline bool isConnected() { return stubbedConnected; }
 inline bool isLinked() { return stubbedConnected || stubbedLinked; }
-inline String getLocalIP() { return "0.0.0.0"; }
+inline String getLocalIP() { return stubbedLocalIP(); }
 inline String getAPIP() { return "0.0.0.0"; }
 inline String getSSID() { return ""; }
 inline int32_t getRSSI() { return 0; }

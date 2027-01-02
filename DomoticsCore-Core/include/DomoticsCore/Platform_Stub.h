@@ -238,6 +238,13 @@ public:
 
     // Size method for ArduinoJson string adapter
     size_t size() const { return data.size(); }
+
+    // Its characters, for ArduinoJson's iterator reader: deserializeJson()
+    // reads a String given by value (a function's result) as Arduino's
+    // String reader does, from its first character each time (#621).
+    using const_iterator = std::string::const_iterator;
+    const_iterator begin() const { return data.begin(); }
+    const_iterator end() const { return data.end(); }
 };
 
 // Basic Arduino types for stub platforms

@@ -264,6 +264,13 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   is open may now take up to 3 minutes to be joined** (44 to 62 s before);
   the access point then closes. With someone on the access point, and after
   a search a join ended, the searches are as before (#555).
+- WiFi: a connection that loses its address while the ESP32 core leaves its
+  status at "connected" (the network ends it with reason 2, "authentication
+  expired", seen with a phone on the board's access point) is now a loss:
+  `isSTAConnected()` says disconnected within a second, the station leaves
+  and joins again within the reconnect interval (about 116 s before), and
+  the rescue access point counts the outage from the loss. Other losses are
+  handled as before (#621).
 
 ## [2.14.1](https://github.com/JN0V/DomoticsCore/compare/v2.14.0...v2.14.1) (2026-12-23)
 

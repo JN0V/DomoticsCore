@@ -169,6 +169,19 @@ private:
     // not a comparison of times: getMillis() turns every 49.7 days, and two
     // times more than 24.9 days apart cannot be ordered.
     bool attemptSinceSTASettings_ = false;
+
+    // The station's connection as the component decides it (#621). The core
+    // can leave its status at "connected" while the connection is gone: after
+    // a disconnection with reason 2 ("authentication expired") the ESP32
+    // core's STA.cpp does not change it, and the address becomes 0.0.0.0.
+    // So a connection that had an address and lost it, the status still
+    // "connected", is a loss: isSTAConnected() says disconnected, the station
+    // tries again and the rescue AP counts the outage. Set by loop() while
+    // the core says connected with an address; cleared once it says not
+    // connected, so a status reported with no address ever seen (an address
+    // the HAL does not give) is trusted as before.
+    bool staHadAddress_ = false;
+    bool staAddressLost_ = false;            // that loss, logged once
     
 public:
     /**
@@ -241,6 +254,8 @@ public:
     }
     
     void loop() override {
+        trackStationAddress();
+
         // Reboot-to-STA: deferred reboot after HTTP response completes
         if (pendingReboot_ && rebootTimer_.isEnabled() && rebootTimer_.isReady()) {
             DLOG_I(LOG_WIFI, "Rebooting to apply WiFi settings (STA needs more heap)...");
@@ -259,7 +274,7 @@ public:
         
         // STA fallback timer: check if STA connected or timed out (§X: NonBlockingDelay)
         if (staFallbackTimer_.isEnabled()) {
-            if (HAL::WiFiHAL::isConnected()) {
+            if (isSTAConnected()) {
                 // STA connected — restart AP on STA's channel for AP+STA coexistence
                 staFallbackTimer_.disable();
                 isConnecting = false;
@@ -361,7 +376,7 @@ public:
         // Handle ongoing connection attempt
         if (isConnecting) {
             if (connectionTimer.isReady()) {
-                bool connected = HAL::WiFiHAL::isConnected();
+                bool connected = isSTAConnected();
                 
                 if (connected) {
                     // Connection successful
@@ -442,10 +457,14 @@ public:
      * @brief Check if STA (station) mode is connected to a WiFi network
      * @return true if connected as a station to a WiFi network, false otherwise
      * 
-     * This checks actual WiFi network connectivity (STA mode).
+     * This checks actual WiFi network connectivity (STA mode): the core's
+     * status, unless the connection has lost the address it had while that
+     * status stayed "connected" (a disconnection with reason 2 on the ESP32,
+     * #621), which is a loss.
      */
     bool isSTAConnected() const {
-        return HAL::WiFiHAL::isConnected();
+        if (!HAL::WiFiHAL::isConnected()) return false;
+        return !(staHadAddress_ && !stationHasAddress());
     }
     
     /**
@@ -481,7 +500,7 @@ public:
     
     String getLocalIP() const override {
         // In STA+AP mode, prioritize station IP for connectivity
-        if (isSTAAPMode() && HAL::WiFiHAL::isConnected()) {
+        if (isSTAAPMode() && isSTAConnected()) {
             return HAL::WiFiHAL::getLocalIP();
         }
         // In AP-only mode, return AP IP
@@ -494,7 +513,7 @@ public:
     
     String getSSID() const {
         // In STA+AP mode, prioritize station SSID for connectivity
-        if (isSTAAPMode() && HAL::WiFiHAL::isConnected()) {
+        if (isSTAAPMode() && isSTAConnected()) {
             return HAL::WiFiHAL::getSSID();
         }
         // In AP-only mode, return AP SSID
@@ -603,7 +622,7 @@ public:
             status += "\n  MAC: " + HAL::WiFiHAL::getMacAddress();
         } else {
             status = "Wifi Status: " + getConnectionStatusString();
-            if (HAL::WiFiHAL::isConnected()) {
+            if (isSTAConnected()) {
                 status += "\n  IP: " + HAL::WiFiHAL::getLocalIP();
                 status += "\n  SSID: " + HAL::WiFiHAL::getSSID();
                 status += "\n  RSSI: " + String(HAL::WiFiHAL::getRSSI()) + " dBm";
@@ -1074,7 +1093,7 @@ private:
         shouldConnect = true;
         // An attempt started since the save (the rescue AP's, at the save's
         // mode update) already holds these settings: it is left to finish.
-        if ((isConnecting || HAL::WiFiHAL::isConnected()) && attemptSinceSTASettings_) {
+        if ((isConnecting || isSTAConnected()) && attemptSinceSTASettings_) {
             return;
         }
         isConnecting = false;
@@ -1104,7 +1123,7 @@ private:
 #if DOMOTICS_PLATFORM_ESP8266
         return;
 #else
-        if (HAL::WiFiHAL::isConnected()) {
+        if (isSTAConnected()) {
             rescueTimer_.disable();   // the next outage starts a new count
             rescueWarned_ = false;
             if (rescueAPOpen_) closeRescueAP("the station is connected");
@@ -1285,6 +1304,12 @@ private:
         }
         
         DLOG_I(LOG_WIFI, "Connecting to Wifi: %s (heap: %u)", ssid.c_str(), (unsigned)freeHeap);
+        // The core still says connected to a connection that lost its
+        // address (#621): the ESP32 core's begin() with the same settings
+        // returns at once on a "connected" status, so the station leaves first.
+        if (HAL::WiFiHAL::isConnected() && !isSTAConnected()) {
+            HAL::WiFiHAL::disconnect();
+        }
 #ifdef DOMOTICS_WIFI_NO_SLEEP
         // Measurement build: modem sleep off, to compare upload speed/RTT/retransmissions.
         // Here, just before every station attempt, so credentials given at
@@ -1309,6 +1334,31 @@ private:
         connectionTimer.reset();
     }
     
+    // An address the station holds: the HALs give 0.0.0.0 for none (the
+    // ESP8266 core's IPAddress "(IP unset)").
+    static bool stationHasAddress() {
+        const String ip = HAL::WiFiHAL::getLocalIP();
+        return !ip.isEmpty() && ip != "0.0.0.0" && ip != "(IP unset)";
+    }
+
+    // Follows the station's address while the core says connected (#621):
+    // see staHadAddress_.
+    void trackStationAddress() {
+        if (!HAL::WiFiHAL::isConnected()) {
+            staHadAddress_ = false;
+            staAddressLost_ = false;
+            return;
+        }
+        if (stationHasAddress()) {
+            staHadAddress_ = true;
+            staAddressLost_ = false;
+        } else if (staHadAddress_ && !staAddressLost_) {
+            staAddressLost_ = true;
+            DLOG_W(LOG_WIFI, "WiFi lost: the station has no address (status %s): trying again",
+                   getConnectionStatusString().c_str());
+        }
+    }
+
     // Additional utility methods
     // Switches on the core's named constants, not on numbers: the cores do not
     // share one numbering. ESP32 has WL_DISCONNECTED = 6; ESP8266 core 3.x has
