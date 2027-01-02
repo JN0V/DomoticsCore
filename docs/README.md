@@ -254,6 +254,6 @@ docs/
 
 ---
 
-**DomoticsCore Version:** 2.15.0 <!-- x-release-please-version -->
+**DomoticsCore Version:** 2.15.1 <!-- x-release-please-version -->
 
 **License:** See main repository [LICENSE](../LICENSE) file.

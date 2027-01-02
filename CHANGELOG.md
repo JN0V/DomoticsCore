@@ -30,6 +30,14 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 > 2.1.0 does. If you need the guarantee that a minor release never breaks you,
 > pin an exact version.
 
+## [2.15.1](https://github.com/JN0V/DomoticsCore/compare/v2.15.0...v2.15.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* see a lost address as a wifi loss ([#631](https://github.com/JN0V/DomoticsCore/issues/631)) ([71674d8](https://github.com/JN0V/DomoticsCore/commit/71674d835793ea572f8893e50910a8e54af064d3))
+* space the searches beside the rescue ap 150 s apart ([#613](https://github.com/JN0V/DomoticsCore/issues/613)) ([8eb1bd1](https://github.com/JN0V/DomoticsCore/commit/8eb1bd1ac8e6a8eb61c4bac642445cd53679977f))
+
 ## [2.15.0](https://github.com/JN0V/DomoticsCore/compare/v2.14.1...v2.15.0) (2027-01-02)
 
 
