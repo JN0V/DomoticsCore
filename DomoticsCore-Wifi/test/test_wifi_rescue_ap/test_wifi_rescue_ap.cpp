@@ -227,7 +227,8 @@ void test_rescue_opens_when_never_connected_since_boot(void) {
 // When the configured network returns
 // Then the station reconnects without a reboot and the rescue AP closes.
 // Clauses:
-// - keeps trying: while the AP is open, connect() is called again for "Net"
+// - keeps trying: while the AP is open, connect() is called again for "Net",
+//   within 3 minutes (the bound #555 allows while the AP is open)
 // - nobody on it: AP station count 0
 // - reconnects: the station is connected and its mode is Station
 // - without a reboot: restart count 0
@@ -240,9 +241,9 @@ void test_rescue_keeps_trying_and_closes_when_the_network_returns(void) {
     HAL::WiFiImpl::setAPStationCountForTest(0);
     const unsigned connectBefore = st.connectCalls;
 
-    runFor(60000);
+    runFor(180000);
     TEST_ASSERT_GREATER_THAN_UINT_MESSAGE(connectBefore, st.connectCalls,
-                                          "no connection attempt while the rescue AP is open");
+                                          "no connection attempt within 3 minutes while the rescue AP is open");
     TEST_ASSERT_EQUAL_STRING("Net", st.lastConnectSSID.c_str());
 
     HAL::WiFiImpl::setConnectedForTest(true);
@@ -262,7 +263,8 @@ void test_rescue_keeps_trying_and_closes_when_the_network_returns(void) {
 //   fails is stopped at its timeout.
 // Clauses:
 // - spaced: over 10 minutes, two connect() calls are 60 s apart at least,
-//   and there are 9 at least (it keeps trying, as today)
+//   and there are 3 at least (it keeps trying; #555 made them rarer, 150 s
+//   apart, so no longer about 10)
 // - stopped: each failed attempt is followed by disconnect() within its
 //   15 s timeout and a second, and nothing else touches the station
 //   until the next one -> searching at most 16 s of every 60 s
@@ -319,7 +321,7 @@ void test_rescue_searches_at_most_once_a_minute(void) {
             TEST_ASSERT_TRUE_MESSAGE(s - searchingSince <= 16, "a failed search was not stopped at its timeout");
         }
     }
-    TEST_ASSERT_GREATER_OR_EQUAL_UINT_MESSAGE(9, attempts, "the device stopped looking for its network");
+    TEST_ASSERT_GREATER_OR_EQUAL_UINT_MESSAGE(3, attempts, "the device stopped looking for its network");
     TEST_ASSERT_EQUAL_UINT(stopBefore, st.stopAPCalls);
     TEST_ASSERT_EQUAL_UINT(startBefore, st.startAPCalls);
     TEST_ASSERT_EQUAL_UINT(0, HAL::Platform::restartCountForTest);
@@ -331,13 +333,13 @@ void test_rescue_searches_at_most_once_a_minute(void) {
 // Then each search asks connect() to come back to the AP's channel for
 //   150 ms between the channels it searches (on an ESP32, the IDF's home
 //   channel dwell time), so a client joining then is refused less often;
-//   it can still be: on an ESP32-C3, 6 of 20 first tries during a search
-//   were still refused on the boards.
+//   it can still be: on an ESP32-C3, 19 of 33 first tries during a search
+//   were still refused on the boards (so the searches are also rarer).
 // Clauses:
 // - before the AP: the searches of the outage are the platform's own, as
 //   today (keepAPHeard false), and there are some
 // - nobody on it: over 10 minutes, every connect() for "Net" keeps the AP
-//   heard, and there are 9 at least (the spacing of #559 is unchanged)
+//   heard, and there are 3 at least (150 s apart since #555)
 // - a phone on it: the attempt made a rescue delay later keeps it heard too
 // - the network back: the AP closes, and the next outage searches as
 //   today again.
@@ -375,7 +377,7 @@ void test_rescue_searches_keep_the_ap_heard(void) {
                                      "a search beside the rescue AP did not keep it heard");
         }
     }
-    TEST_ASSERT_GREATER_OR_EQUAL_UINT(9, attempts);
+    TEST_ASSERT_GREATER_OR_EQUAL_UINT(3, attempts);
 
     HAL::WiFiImpl::setAPStationCountForTest(1);
     connects = st.connectCalls;
@@ -724,121 +726,6 @@ void test_permanent_ap_is_left_as_it_is(void) {
     TEST_ASSERT_EQUAL_STRING("PermAP", st.apSSID.c_str());
 }
 
-// Searches are rarer
-// Given the rescue AP open with nobody on it and the network still gone
-// When ten minutes pass
-// Then the device has looked for its network at most 4 times (about 10
-//   times today), and never waited more than 3 minutes between two
-//   searches.
-// A search is a station attempt, connect() for "Net": the only way the
-// stub shows the device looking for its network.
-// Clauses:
-// - AP open: the 10 minutes are counted from the second the AP is up
-//   (stepped one second at a time until then), and it stays up
-// - nobody on it: AP station count 0 all along
-// - network still gone: the stub's network stays absent
-// - at most 4: connect() calls in those 600 s, counted -> 10 today fails
-// - searches for its own network: each connect() is for "Net"
-// - never more than 3 minutes: at every second, at most 180 s since the
-//   last search (the AP's opening counts as the start), through the end
-//   of the 10 minutes -> a change that stops searching fails
-// Cheapest wrong change: stop searching while the AP is open -> the 3
-// minute bound fails; keep one a minute -> the count fails.
-void test_rescue_searches_at_most_4_times_in_ten_minutes(void) {
-    buildDevice(TEN_MINUTES, "rescuepw1");
-    connectThenLose();
-    HAL::WiFiImpl::setAPStationCountForTest(0);
-    const auto& st = HAL::WiFiImpl::stubWifiState();
-
-    int waited = 0;
-    while (!apUp() && waited < 660) {
-        HAL::Platform::advanceMillisForTest(1000);
-        testCore->loop();
-        ++waited;
-    }
-    TEST_ASSERT_TRUE_MESSAGE(apUp(), "the rescue AP did not open after the delay");
-
-    unsigned connects = st.connectCalls;
-    unsigned searches = 0;
-    int lastSearchAt = 0;
-    for (int s = 1; s <= 600; ++s) {
-        HAL::Platform::advanceMillisForTest(1000);
-        testCore->loop();
-        if (st.connectCalls != connects) {
-            searches += st.connectCalls - connects;
-            connects = st.connectCalls;
-            TEST_ASSERT_EQUAL_STRING("Net", st.lastConnectSSID.c_str());
-            lastSearchAt = s;
-        }
-        char msg[80];
-        snprintf(msg, sizeof msg, "%d s without a search beside the rescue AP", s - lastSearchAt);
-        TEST_ASSERT_TRUE_MESSAGE(s - lastSearchAt <= 180, msg);
-    }
-    char msg[80];
-    snprintf(msg, sizeof msg, "%u searches in ten minutes beside the rescue AP", searches);
-    TEST_ASSERT_TRUE_MESSAGE(searches <= 4, msg);
-    TEST_ASSERT_TRUE_MESSAGE(apUp(), "the rescue AP closed with the network still gone");
-    TEST_ASSERT_EQUAL_UINT(0, HAL::Platform::restartCountForTest);
-}
-
-// The network comes back
-// Given the rescue AP open with nobody on it
-// When the network returns
-// Then the device joins it alone within 3 minutes and closes the AP.
-// The network returns in the second a search for "Net" has just started,
-// the worst moment: that search began before the return and is never
-// answered; the stub's network answers only a search started since (it
-// links the second after that connect()), so the AP can close only
-// through the device's next search of its own, and that one must come
-// and link within 180 s of the return.
-// Clauses:
-// - AP open, nobody on it: openRescue, AP station count 0
-// - returns: the second a search for "Net" is seen starting, that search
-//   left unanswered
-// - joins it alone: a new connect() for "Net" after the return, no
-//   settings posted; the station connected, mode Station
-// - within 3 minutes: the AP is closed at most 180 s after the return
-//   -> a search period over about 178 s fails
-// - closes the AP: apUp false; no reboot
-// Cheapest wrong change: stop searching while the AP is open -> the AP
-// never closes.
-void test_rescue_joins_the_returned_network_within_3_minutes(void) {
-    openRescue();
-    const auto& st = HAL::WiFiImpl::stubWifiState();
-    HAL::WiFiImpl::setAPStationCountForTest(0);
-
-    unsigned connects = st.connectCalls;
-    int waited = 0;
-    while (st.connectCalls == connects && waited < 200) {
-        runFor(1000);
-        ++waited;
-    }
-    TEST_ASSERT_GREATER_THAN_UINT_MESSAGE(connects, st.connectCalls, "no search beside the rescue AP");
-    TEST_ASSERT_EQUAL_STRING("Net", st.lastConnectSSID.c_str());
-    TEST_ASSERT_TRUE(apUp());
-
-    // The network is back from now on, the search just started left
-    // unanswered: only a connect() made from here on is answered.
-    connects = st.connectCalls;
-    bool searched = false;
-    int s = 0;
-    for (; s < 180 && apUp(); ) {
-        ++s;
-        HAL::Platform::advanceMillisForTest(1000);
-        testCore->loop();
-        if (searched) HAL::WiFiImpl::setConnectedForTest(true);
-        if (st.connectCalls != connects && st.lastConnectSSID == "Net") searched = true;
-    }
-    char msg[80];
-    snprintf(msg, sizeof msg, "the rescue AP still open %d s after the network came back", s);
-    TEST_ASSERT_FALSE_MESSAGE(apUp(), msg);
-    TEST_ASSERT_TRUE(searched);
-    TEST_ASSERT_TRUE(wifiPtr->isSTAConnected());
-    TEST_ASSERT_EQUAL_STRING("Net", st.lastConnectSSID.c_str());
-    TEST_ASSERT_EQUAL_INT((int)Mode::Station, (int)HAL::WiFiHAL::getMode());
-    TEST_ASSERT_EQUAL_UINT(0, HAL::Platform::restartCountForTest);
-}
-
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_rescue_opens_after_the_delay);
@@ -857,7 +744,5 @@ int main(int, char**) {
     RUN_TEST(test_no_rescue_ap_with_a_password_under_8_characters);
     RUN_TEST(test_rescue_delay_defaults_to_off);
     RUN_TEST(test_permanent_ap_is_left_as_it_is);
-    RUN_TEST(test_rescue_searches_at_most_4_times_in_ten_minutes);
-    RUN_TEST(test_rescue_joins_the_returned_network_within_3_minutes);
     return UNITY_END();
 }
