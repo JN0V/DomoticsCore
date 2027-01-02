@@ -232,8 +232,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   network now returns to the access point's channel for 150 ms (30 ms before)
   between two channels: a join started during a search works at the first try
   more often on an ESP32 (joins from another ESP32: 25 of 26 against 2 of
-  10), but can still be refused: try again; on an ESP32-C3, not measurably
-  (14 of 33 against 7 of 33, see the entry on rarer searches below). Such
+  10), but can still be refused: try again; on an ESP32-C3, no gain was
+  seen (19 of 33 against 26 of 33, see the entry on rarer searches below). Such
   a search takes about 4.5 s instead of 2.9 s; the page's network list, up to
   about 7.9 s instead of 5.1 s. The scan parameters in place before, the
   application's own included, come back as the access point closes (with the
@@ -258,9 +258,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   the device now looks for its lost network 150 s apart instead of every
   60 s: the first search about a minute after the access point opens, then
   4 at most in ten minutes instead of about 10. On an ESP32-C3 a join
-  started during a search was still refused about one time in two (19 of
-  33), one between two searches never (29 of 29), so most joins now land
-  between two searches. **A network that comes back while the access point
+  started during a search is still refused about one time in three (37 of
+  118), one between two searches never, so most joins now land between two
+  searches: of first joins at random moments, 553 of 556 worked, against
+  477 of 494 before. **A network that comes back while the access point
   is open may now take up to 3 minutes to be joined** (44 to 62 s before);
   the access point then closes. With someone on the access point, and after
   a search a join ended, the searches are as before (#555).
