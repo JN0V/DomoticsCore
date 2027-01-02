@@ -2,6 +2,7 @@
 sources: [DomoticsCore-Core/include/DomoticsCore/IComponent.h, DomoticsCore-Core/include/DomoticsCore/Core.h, DomoticsCore-Core/include/DomoticsCore/ComponentRegistry.h, DomoticsCore-Core/include/DomoticsCore/Timer.h, DomoticsCore-Core/include/DomoticsCore/EventBus.h, DomoticsCore-Core/include/DomoticsCore/Events.h, DomoticsCore-Core/include/DomoticsCore/Logger.h, DomoticsCore-Core/include/DomoticsCore/MemoryManager.h, DomoticsCore-Core/include/DomoticsCore/Testing/HeapTracker.h, DomoticsCore-Core/include/DomoticsCore/Platform_HAL.h, DomoticsCore-Core/include/DomoticsCore/Filesystem_HAL.h, DomoticsCore-Wifi/include/DomoticsCore/WifiEvents.h, DomoticsCore-MQTT/include/DomoticsCore/MQTTEvents.h, DomoticsCore-NTP/include/DomoticsCore/NTPEvents.h, DomoticsCore-OTA/include/DomoticsCore/OTAEvents.h, DomoticsCore-HomeAssistant/include/DomoticsCore/HAEvents.h, DomoticsCore-Storage/include/DomoticsCore/StorageEvents.h, DomoticsCore-Wifi/include/DomoticsCore/Wifi_HAL.h, DomoticsCore-Wifi/include/DomoticsCore/WiFiServer_HAL.h, DomoticsCore-WebUI/include/DomoticsCore/WebUI_HAL.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT_HAL.h, DomoticsCore-NTP/include/DomoticsCore/NTP_HAL.h, DomoticsCore-Storage/include/DomoticsCore/Storage_HAL.h, DomoticsCore-OTA/include/DomoticsCore/Update_HAL.h, DomoticsCore-WebUI/include/DomoticsCore/IWebUIProvider.h, DomoticsCore-MQTT/include/DomoticsCore/MQTT.h, DomoticsCore-Storage/include/DomoticsCore/Storage.h, library.json, DomoticsCore-Core/library.json, DomoticsCore-HomeAssistant/library.json, DomoticsCore-LED/library.json, DomoticsCore-MQTT/library.json, DomoticsCore-NTP/library.json, DomoticsCore-OTA/library.json, DomoticsCore-RemoteConsole/library.json, DomoticsCore-Storage/library.json, DomoticsCore-System/library.json, DomoticsCore-SystemInfo/library.json, DomoticsCore-WebUI/library.json, DomoticsCore-Wifi/library.json, tools/check_versions.py, release-please-config.json, .github/workflows/release-please.yml, .github/workflows/version-check.yml, .github/workflows/test-github-install.yml, .github/workflows/release.yml]
 checked: f0a5518
 verified: agent:documentalist
+judged: 640bf10
 -->
 # DomoticsCore - Technical Reference
 
@@ -553,10 +554,10 @@ for (auto& s : sensors) {
 
 ### PlatformIO Configuration
 
-**Root `library.json`** (version 2.0.0) defines:
+**Root `library.json`** (version 2.14.1) defines:
 - **Include paths** for all 12 components (`-IDomoticsCore-*/include`)
 - **Source filter** (`+<DomoticsCore-*/src/*>`) to collect `.cpp` files
-- **External dependencies**: ArduinoJson ^7.0.0, ESPAsyncWebServer ^3.11.2, AsyncTCP ^3.4.8, PubSubClient ^2.8
+- **External dependencies**: ArduinoJson ^7.0.0, ESPAsyncWebServer ^3.11.2, PubSubClient ^2.8
 - **WebUI build script**: `DomoticsCore-WebUI/embed_webui.py` (compiles HTML/CSS/JS into gzip-compressed C++ headers)
 - **`lib_archive: false`**: Required for monorepo structure
 - **Frameworks**: Arduino
@@ -649,7 +650,7 @@ Tests run on the `native` platform (no hardware). Use mocks from `tests/mocks/` 
 
 ### Library Version
 
-The root `library.json` carries the overall library version (currently `2.0.0`). Each component also has its own version in its `library.json`.
+The root `library.json` carries the overall library version (currently `2.14.1`). Each component also has its own version in its `library.json`.
 
 ### Component Versions
 
@@ -657,19 +658,19 @@ Components are versioned independently:
 
 | Component | Version |
 |-----------|---------|
-| Root (DomoticsCore) | 2.0.0 |
-| Core | 1.5.2 |
-| LED | 1.4.0 |
-| MQTT | 1.4.1 |
-| NTP | 1.3.0 |
-| OTA | 1.4.1 |
-| RemoteConsole | 1.4.1 |
-| Storage | 1.4.2 |
-| System | 1.4.1 |
-| SystemInfo | 1.4.0 |
-| WebUI | 1.5.0 |
-| Wifi | 1.4.1 |
-| HomeAssistant | 2.0.0 |
+| Root (DomoticsCore) | 2.14.1 |
+| Core | 1.14.2 |
+| LED | 1.6.2 |
+| MQTT | 1.11.2 |
+| NTP | 1.4.4 |
+| OTA | 1.11.2 |
+| RemoteConsole | 1.7.4 |
+| Storage | 1.7.2 |
+| System | 1.12.1 |
+| SystemInfo | 1.8.2 |
+| WebUI | 1.13.2 |
+| Wifi | 1.8.2 |
+| HomeAssistant | 2.7.2 |
 
 ### Semantic Versioning
 
