@@ -94,16 +94,24 @@ public:
     typedef std::function<bool(const char* topic, const char* payload, size_t len, bool retain, bool mayQueue)> Sink;
 
     /**
-     * Both topics from one id. False (and everything disabled) when the id does
-     * not fit or carries an MQTT wildcard; an interval of 0 builds the topics
-     * and leaves the publisher disabled, and returns true.
+     * Both topics from one id, each `#` and `+` (MQTT wildcards, which a
+     * broker refuses in a topic one publishes to) written `_`, as the MQTT
+     * component's default will topic: `Tank #2` gives `Tank _2/telemetry`.
+     * The getters return these very strings, so the topics announced to Home
+     * Assistant are the ones published to. False (and everything disabled)
+     * when the id is missing or longer than CLIENT_ID_MAX; an interval of 0
+     * builds the topics and leaves the publisher disabled, and returns true.
      */
     bool configure(const char* clientId, uint16_t intervalSec, uint32_t heapFloor) {
         enabled_ = false;
         telemetryTopic_[0] = crashTopic_[0] = '\0';
-        if (!clientId || strlen(clientId) > CLIENT_ID_MAX || strpbrk(clientId, "+#") != nullptr) return false;
-        snprintf(telemetryTopic_, sizeof(telemetryTopic_), "%s/telemetry", clientId);
-        snprintf(crashTopic_, sizeof(crashTopic_), "%s/crash", clientId);
+        if (!clientId || strlen(clientId) > CLIENT_ID_MAX) return false;
+        char base[CLIENT_ID_MAX + 1];
+        size_t i = 0;
+        for (; clientId[i] != '\0'; ++i) base[i] = (clientId[i] == '#' || clientId[i] == '+') ? '_' : clientId[i];
+        base[i] = '\0';
+        snprintf(telemetryTopic_, sizeof(telemetryTopic_), "%s/telemetry", base);
+        snprintf(crashTopic_, sizeof(crashTopic_), "%s/crash", base);
         intervalMs_ = static_cast<uint32_t>(intervalSec) * 1000u;
         heapFloor_ = heapFloor;
         enabled_ = intervalSec > 0;

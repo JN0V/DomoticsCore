@@ -135,7 +135,7 @@ inline void setupTelemetry(Core& core, const SystemConfig& config, SystemTelemet
         return;
     }
     if (!t.configure(mqttComp->getConfig().clientId.c_str(), config.telemetryIntervalSec, config.telemetryHeapFloor)) {
-        DLOG_W(LOG_TELEMETRY, "Telemetry off: MQTT client id longer than %u characters or carrying a wildcard",
+        DLOG_W(LOG_TELEMETRY, "Telemetry off: MQTT client id longer than %u characters",
                (unsigned)SystemTelemetry::CLIENT_ID_MAX);
         return;
     }
