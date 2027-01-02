@@ -333,7 +333,7 @@ void test_rescue_searches_at_most_once_a_minute(void) {
 // Then each search asks connect() to come back to the AP's channel for
 //   150 ms between the channels it searches (on an ESP32, the IDF's home
 //   channel dwell time), so a client joining then is refused less often;
-//   it can still be: on an ESP32-C3, 19 of 33 first tries during a search
+//   it can still be: on an ESP32-C3, 37 of 118 first tries during a search
 //   were still refused on the boards (so the searches are also rarer).
 // Clauses:
 // - before the AP: the searches of the outage are the platform's own, as

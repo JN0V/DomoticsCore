@@ -126,8 +126,8 @@ private:
     // about 4.5 s (ESP32 and ESP32-C3, espressif32 8.0.0, with the 150 ms
     // returns to the AP's channel of WifiRescueScan.h) and the radio is
     // then back on the AP's channel by itself. On a real ESP32-C3 a join
-    // started during a search was still refused about one time in two
-    // (#555, 19 of 33), one started between two searches never (29 of 29):
+    // started during a search is still refused about one time in three
+    // (#555, 37 of 118), one started between two searches never:
     // so the searches are rare, 150 s apart, at most 4 in ten minutes
     // instead of 10, which leaves the AP's channel to itself about 97 % of
     // the time. A returning network is still joined within this period and
