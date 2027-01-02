@@ -4,6 +4,7 @@ checked: b6830c4
 judged: 9b6d172
 verified: agent:documentalist
 weighed: 480eb1c111b2
+reader: 088cd2f301ab
 -->
 # DomoticsCore-Core -- Technical Reference
 
@@ -260,9 +261,30 @@ True when the string is one or more decimal digits and nothing else. The rule ev
 
 Defined in `DomoticsCore/FlightRecorder.h` (`DomoticsCore::FlightRecorder`, one process-wide instance via `instance()`); the RTC storage and the platform hooks are defined once in `src/FlightRecorder.cpp`.
 
-**What it keeps.** One record of 83 words in memory that survives every reset but power loss (ESP8266 user RTC words 32–114, words 0–31 being the bootloader's; ESP32 `RTC_NOINIT_ATTR`, lost on an EN-pin reset): a magic, layout and flags word, a CRC32 over the body, the build id, the boot sequence and EventBus drop count, a phase marker, the last tick's uptime and heap minimum, a fast ring (16 samples, one every 10 s: free heap and largest block, 16-byte units) and a slow ring (8 samples, one every 10 min), the failed-allocation group, the exception registers and sixteen stack words the crash callback copied. Two words are outside the CRC because they are stored straight to RTC between flushes and validate themselves by a complement: the phase marker, and the count word of the failed-allocation group. The layout is versioned; a record of the previous layout (which had no group) is read once with its own CRC rule and rewritten.
+**What it keeps.** One record of 83 words in memory that survives every reset but power loss (ESP8266 user RTC words 32–114, words 0–31 being the bootloader's; ESP32 `RTC_NOINIT_ATTR`, lost on an EN-pin reset):
 
-**How it decides at boot.** `begin()` reads the record and promotes it when it describes a death: the crash callback ran (any reason, the ESP8266's abort/OOM class included); or the reset reason is unexpected and the callback did not run (hardware watchdog, brownout); or the reason is a software reset the firmware did not mark as its own. A promoted record **stays in RTC until `acknowledge()`** — `System` calls that after persisting it, so a device that dies again during bring-up keeps the first death. A record whose CRC fails is reported as torn, with its phase still readable.
+- a magic, layout and flags word
+- a CRC32 over the body
+- the build id
+- the boot sequence and EventBus drop count
+- a phase marker
+- the last tick's uptime and heap minimum
+- a fast ring (16 samples, one every 10 s: free heap and largest block, 16-byte units)
+- a slow ring (8 samples, one every 10 min)
+- the failed-allocation group
+- the exception registers and sixteen stack words the crash callback copied
+
+Six words of the body are outside the CRC because they are stored straight to RTC between flushes: the phase marker and the five words of the failed-allocation group. The phase marker and the group's count word each validate themselves by a complement. The count word, written last, is the only check on the group: nothing detects a change in its other four words.
+
+The layout is versioned; a record of the previous layout (which had no group) is read once with its own CRC rule and rewritten.
+
+**How it decides at boot.** `begin()` reads the record and promotes it when it describes a death:
+
+- the crash callback ran (any reason, the ESP8266's abort/OOM class included); or
+- the reset reason is unexpected and the callback did not run (hardware watchdog, brownout); or
+- the reason is a software reset the firmware did not mark as its own.
+
+A promoted record **stays in RTC until `acknowledge()`** — `System` calls that after persisting it, so a device that dies again during bring-up keeps the first death. A record whose CRC fails is reported as torn, with its phase still readable.
 
 **Sampling.** Free heap is read every `Core::loop()`, at most once per millisecond (a running minimum between ticks); the largest free block only at tick time plus at most one extra read per interval, when the minimum has fallen by more than `heapCliffThresholdBytes()` or an allocation failed — one gate for both, because on ESP8266 that read walks the heap with interrupts off.
 

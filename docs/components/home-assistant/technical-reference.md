@@ -3,6 +3,7 @@ sources: [DomoticsCore-HomeAssistant/include/DomoticsCore/HAAlarmControlPanel.h,
 checked: 113a4ce
 judged: acd80dd
 weighed: 2d475ed3ecdf
+reader: 2d475ed3ecdf
 -->
 # DomoticsCore-HomeAssistant -- Technical Reference
 
