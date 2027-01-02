@@ -3,6 +3,7 @@ sources: [DomoticsCore-WebUI/include/DomoticsCore/BaseWebUIComponents.h, Domotic
 checked: 30ce588
 judged: 476b00e
 verified: agent:documentalist
+weighed: 3ba3db9b3f4e
 -->
 # DomoticsCore-WebUI -- Technical Reference
 
