@@ -41,7 +41,7 @@ jobs:
       # platforms, ESP32 included, and has no cache to hide behind.
       - name: Install PlatformIO
         run: |
-          pip install platformio intelhex
+          pip install platformio==6.1.19 intelhex
 
       - name: Create test project
         env:
